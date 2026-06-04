@@ -18,6 +18,7 @@ class MemoryCollectorPipeline:
         PARSING_RESULTS.append(item)
         return item
 
+
 class DctPartsSpider(scrapy.Spider):
     name = "dct_parts"
 
@@ -68,7 +69,7 @@ class DctPartsSpider(scrapy.Spider):
         rows = response.css("tr.wcpt-row")
 
         if len(rows) == 0:
-            print(f"[SPIDER] Таблица wcpt-row не найдена, парсим цену по структуре карточки товара", flush=True)
+            print("[SPIDER] Таблица wcpt-row не найдена, парсим цену по структуре карточки товара", flush=True)
 
             found_price = response.css(".entry-summary p.price span.woocommerce-Price-amount bdi::text").get()
 
@@ -181,10 +182,8 @@ if __name__ == "__main__":
 
     future = asyncio.ensure_future(main())
 
-
     def stop_reactor(result):
         reactor.stop()
-
 
     future.add_done_callback(stop_reactor)
 
