@@ -11,6 +11,8 @@ from scrapy.utils.log import configure_logging
 
 from spiders.dct_parts import DctPartsSpider
 from spiders.mixtcar import MixtcarSpider
+from spiders.wilmart import WilmartSpider
+from spiders.gkunservice import GkunserviceSpider
 
 
 def load_articles(file_path):
@@ -26,7 +28,6 @@ async def main():
 
     print("[MAIN] Чтение артикулов...")
     articles_to_parse = load_articles(EXCEL_FILE)
-    print(f"[MAIN] Будет обработано: {articles_to_parse}")
 
     if not articles_to_parse:
         return
@@ -51,7 +52,7 @@ async def main():
 
     loop = asyncio.get_running_loop()
 
-    spiders_to_run = [DctPartsSpider, MixtcarSpider]
+    spiders_to_run = [DctPartsSpider, MixtcarSpider, WilmartSpider, GkunserviceSpider]
 
     deferreds = []
     results_lists = []
