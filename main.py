@@ -10,6 +10,7 @@ from scrapy.crawler import CrawlerRunner
 from scrapy.utils.log import configure_logging
 
 from spiders.dct_parts import DctPartsSpider
+from spiders.mixtcar import MixtcarSpider
 
 
 def load_articles(file_path):
@@ -32,7 +33,7 @@ async def main():
 
     configure_logging({"LOG_LEVEL": "INFO"})
 
-    parsing_results = []
+    all_results = []
 
     runner = CrawlerRunner(settings={
         "USER_AGENT": (
@@ -42,25 +43,34 @@ async def main():
         ),
         "ROBOTSTXT_OBEY": False,
         "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
-        "CONCURRENT_REQUESTS": 2,
-        "DOWNLOAD_DELAY": 1.0,
+        "CONCURRENT_REQUESTS": 8,
+        "DOWNLOAD_DELAY": 0.3,
     })
 
     print("[MAIN] Запуск асинхронного паука Scrapy...")
 
     loop = asyncio.get_running_loop()
-    crawl_deferred = runner.crawl(
-        DctPartsSpider,
-        articles=articles_to_parse,
-        results=parsing_results,
-    )
-    await crawl_deferred.asFuture(loop)
+
+    spiders_to_run = [DctPartsSpider, MixtcarSpider]
+
+    deferreds = []
+    results_lists = []
+    for spider_cls in spiders_to_run:
+        results = []
+        results_lists.append(results)
+        d = runner.crawl(spider_cls, articles=articles_to_parse, results=results)
+        deferreds.append(d)
+
+    futures = [d.asFuture(loop) for d in deferreds]
+    await asyncio.gather(*futures)
+    for lst in results_lists:
+        all_results.extend(lst)
     print("[MAIN] Асинхронный пул задач завершен.")
 
     print("\n" + "=" * 40)
     print("ФИНАЛЬНЫЙ ОТЧЕТ ПАРСИНГА:")
     print("=" * 40)
-    for res in parsing_results:
+    for res in all_results:
         price = res["price"]
         if isinstance(price, (int, float)):
             price_str = f"{price:,}".replace(",", " ")
