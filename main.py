@@ -6,6 +6,7 @@ from twisted.internet import asyncioreactor
 asyncioreactor.install()
 
 import pandas as pd
+import cache
 from scrapy.crawler import CrawlerRunner
 from scrapy.utils.log import configure_logging
 
@@ -19,12 +20,22 @@ def load_articles(file_path):
     if not os.path.exists(file_path):
         print(f"[ERROR] Файл {file_path} not found!")
         return []
-    df = pd.read_excel(file_path)
-    return df["Артикул"].dropna().astype(str).tolist()
+    try:
+        df = pd.read_excel(file_path, dtype={"Артикул": str})
+    except Exception:
+        df = pd.read_excel(file_path, converters={"Артикул": lambda x: str(x).strip() if not pd.isna(x) else None})
+
+    if "Артикул" not in df.columns:
+        print(f"[ERROR] Колонка 'Артикул' не найдена в {file_path}!")
+        return []
+
+    return df["Артикул"].dropna().astype(str).str.strip().tolist()
 
 
 async def main():
     EXCEL_FILE = "Product_price_list.xlsx"
+
+    cache.init_db()
 
     print("[MAIN] Чтение артикулов...")
     articles_to_parse = load_articles(EXCEL_FILE)
@@ -57,9 +68,14 @@ async def main():
     deferreds = []
     results_lists = []
     for spider_cls in spiders_to_run:
+        spider_name = getattr(spider_cls, "name", spider_cls.__name__)
+        spider_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
+        if not spider_articles:
+            print(f"[MAIN] Для паука {spider_name} нет новых артикулов — пропускаем.", flush=True)
+            continue
         results = []
         results_lists.append(results)
-        d = runner.crawl(spider_cls, articles=articles_to_parse, results=results)
+        d = runner.crawl(spider_cls, articles=spider_articles, results=results)
         deferreds.append(d)
 
     futures = [d.asFuture(loop) for d in deferreds]
@@ -68,17 +84,22 @@ async def main():
         all_results.extend(lst)
     print("[MAIN] Асинхронный пул задач завершен.")
 
-    print("\n" + "=" * 40)
-    print("ФИНАЛЬНЫЙ ОТЧЕТ ПАРСИНГА:")
-    print("=" * 40)
+    rows = []
     for res in all_results:
-        price = res["price"]
-        if isinstance(price, (int, float)):
-            price_str = f"{price:,}".replace(",", " ")
-        else:
-            price_str = str(price)
-        print(f"Артикул: {res['article']:<15} | Цена: {price_str} руб.")
-    print("=" * 40)
+        rows.append({
+            "Артикул": res.get("article"),
+            "Сайт": res.get("site"),
+            "Цена": res.get("price"),
+            "Ссылка на товар": res.get("url", ""),
+        })
+
+    if rows:
+        df_out = pd.DataFrame(rows)
+        out_file = "results.xlsx"
+        df_out.to_excel(out_file, index=False)
+        print(f"[MAIN] Результаты сохранены в {out_file}", flush=True)
+    else:
+        print("[MAIN] Результаты пусты, файл не создан", flush=True)
 
 
 if __name__ == "__main__":
