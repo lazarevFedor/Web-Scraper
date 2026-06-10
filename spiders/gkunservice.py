@@ -28,20 +28,21 @@ class GkunserviceSpider(scrapy.Spider):
 
     def start_requests(self):
         for url in self.start_urls:
+            orig = self.article_map.get(url, "Unknown")
             yield scrapy.Request(
                 url=url,
                 callback=self.parse,
-                meta={"requested_article": self.article_map.get(url, "Unknown")},
+                meta={"requested_article": orig, "original_article": orig},
                 dont_filter=True
             )
 
     def parse(self, response):
-        requested_article = response.meta.get("requested_article") or "Unknown"
-
-        if requested_article == "Unknown":
-            match = re.search(r'[?&]search_text=([^&]+)', response.url)
-            if match:
-                requested_article = match.group(1)
+        # Берём артикул из meta, затем из original_article, иначе пытаемся найти артикул в URL
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
         items = response.css('.product-item__inner')
 
@@ -70,9 +71,10 @@ class GkunserviceSpider(scrapy.Spider):
                             final_price = "Не найдено"  # Защита на случай некорректного формата данных
 
                 yield {
-                    "article": requested_article,
+                    "article": response.meta.get("requested_article") or response.meta.get("original_article", requested_article),
                     "site": "gkunservice.ru",
                     "price": final_price,
+                    "url": response.url,
                 }
                 return
 
@@ -80,6 +82,7 @@ class GkunserviceSpider(scrapy.Spider):
             "article": requested_article,
             "site": "gkunservice.ru",
             "price": "Не найдено",
+            "url": response.url,
         }
 
     def match_articles(self, requested, found_text):

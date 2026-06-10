@@ -1,5 +1,3 @@
-import re
-
 import scrapy
 
 
@@ -26,28 +24,17 @@ class DctPartsSpider(scrapy.Spider):
 
     def start_requests(self):
         for url in self.start_urls:
+            orig = self.article_map.get(url, "Unknown")
             yield scrapy.Request(
                 url=url,
                 callback=self.parse,
-                meta={"requested_article": self.article_map.get(url, "Unknown")},
+                meta={"requested_article": orig, "original_article": orig},
                 dont_filter=True,
             )
 
     def _requested_article_from_response(self, response):
-        requested_article = response.meta.get("requested_article")
-
-        if requested_article:
-            return requested_article
-
-        match = re.search(r"[?&]s=([^&]+)", response.url)
-        if match:
-            return match.group(1)
-
-        match = re.search(r"-(\d+)(?:/|$)", response.url)
-        if match:
-            return match.group(1)
-
-        return "Unknown"
+        # Сначала из requested_article, затем из original_article
+        return response.meta.get("requested_article") or response.meta.get("original_article", "Unknown")
 
     @staticmethod
     def _normalize_price(found_price):
@@ -68,7 +55,12 @@ class DctPartsSpider(scrapy.Spider):
         return final_price
 
     def parse(self, response):
-        requested_article = self._requested_article_from_response(response)
+        # Берём артикул из meta, затем из original_article, иначе пытаемся найти артикул в URL
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
         print(
             f"[SPIDER] Получен ответ для артикула {requested_article} "
@@ -133,4 +125,5 @@ class DctPartsSpider(scrapy.Spider):
             "article": requested_article,
             "site": "dct-parts.ru",
             "price": self._normalize_price(found_price),
+            "url": response.url,
         }

@@ -30,20 +30,21 @@ class MixtcarSpider(scrapy.Spider):
 
     def start_requests(self):
         for url in self.start_urls:
+            orig = self.article_map.get(url, "Unknown")
             yield scrapy.Request(
                 url=url,
                 callback=self.parse,
-                meta={"requested_article": self.article_map.get(url, "Unknown")},
+                meta={"requested_article": orig, "original_article": orig},
                 dont_filter=True
             )
 
     def parse(self, response):
-        requested_article = response.meta.get("requested_article") or "Unknown"
-
-        if requested_article == "Unknown":
-            match = re.search(r'[?&]q=([^&]+)', response.url)
-            if match:
-                requested_article = match.group(1)
+        # Берём артикул из meta, затем из original_article, иначе пытаемся найти артикул в URL
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
         if response.css(".card-b__price").get() or response.css(".card-b__article").get():
             yield from self.parse_product(response)
@@ -61,7 +62,10 @@ class MixtcarSpider(scrapy.Spider):
                 yield response.follow(
                     url=link,
                     callback=self.parse_product,
-                    meta={"requested_article": requested_article},
+                    meta={
+                        "requested_article": requested_article,
+                        "original_article": response.meta.get("original_article", requested_article),
+                    },
                     dont_filter=True,
                 )
         else:
@@ -72,7 +76,11 @@ class MixtcarSpider(scrapy.Spider):
             }
 
     def parse_product(self, response):
-        requested_article = response.meta.get("requested_article")
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
         found_sku = "".join(response.css(".card-b__article ::text").getall()).strip()
 
@@ -98,6 +106,7 @@ class MixtcarSpider(scrapy.Spider):
                 "article": requested_article,
                 "site": "mixtcar.ru",
                 "price": final_price,
+                "url": response.url,
             }
         else:
             yield {

@@ -4,6 +4,16 @@ import re
 
 class WilmartSpider(scrapy.Spider):
     name = "wilmart"
+    custom_settings = {
+        "DOWNLOAD_DELAY": 2.0,
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
+        "RANDOMIZE_DOWNLOAD_DELAY": True,
+        "AUTOTHROTTLE_ENABLED": True,
+        "AUTOTHROTTLE_START_DELAY": 1.0,
+        "AUTOTHROTTLE_MAX_DELAY": 10.0,
+        "RETRY_TIMES": 3,
+        "RETRY_HTTP_CODES": [429, 503, 504, 500, 502],
+    }
 
     def __init__(self, articles=None, results=None, results_sink=None, *args, **kwargs):
         super(WilmartSpider, self).__init__(*args, **kwargs)
@@ -28,23 +38,21 @@ class WilmartSpider(scrapy.Spider):
 
     def start_requests(self):
         for url in self.start_urls:
+            orig = self.article_map.get(url, "Unknown")
             yield scrapy.Request(
                 url=url,
                 callback=self.parse,
-                meta={"requested_article": self.article_map.get(url, "Unknown")},
+                meta={"requested_article": orig, "original_article": orig},
                 dont_filter=True
             )
 
     def parse(self, response):
-        requested_article = response.meta.get("requested_article") or "Unknown"
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
-        if requested_article == "Unknown":
-            match = re.search(r'[?&]q=([^&]+)', response.url)
-            if match:
-                requested_article = match.group(1)
-
-        # НАДЕЖНОЕ ОПРЕДЕЛЕНИЕ СТРАНИЦЫ:
-        # Если в URL нет слова /search/ или на странице есть блоки цен из карточки — это товар
         is_product_page = (
                 '/search/' not in response.url or
                 response.css('.prices_block').get() or
@@ -56,8 +64,6 @@ class WilmartSpider(scrapy.Spider):
             yield from self.parse_product(response)
             return
 
-        # Сценарий 2: Мы точно на странице поиска
-        # Используем точный селектор из вашей структуры
         product_links = response.css('.search_list .item .name a::attr(href)').getall()
         product_links = list(set(product_links))
 
@@ -66,11 +72,13 @@ class WilmartSpider(scrapy.Spider):
                 yield response.follow(
                     url=link,
                     callback=self.parse_product,
-                    meta={"requested_article": requested_article},
+                    meta={
+                        "requested_article": requested_article,
+                        "original_article": response.meta.get("original_article", requested_article),
+                    },
                     dont_filter=True
                 )
         else:
-            # Если на странице поиска ничего нет — жестко пишем "Не найдено" и не гуляем по сайту
             yield {
                 "article": requested_article,
                 "site": "wilmart-sale.com",
@@ -78,10 +86,12 @@ class WilmartSpider(scrapy.Spider):
             }
 
     def parse_product(self, response):
-        """Обработка карточки товара wilmart-sale.com"""
-        requested_article = response.meta.get("requested_article")
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
-        # 1. Собираем ВСЕ возможные артикулы из таблицы характеристик
         found_skus = []
         rows = response.css('div[data-tabs="accordion-wrapper"] table tr')
         if not rows:
@@ -94,13 +104,10 @@ class WilmartSpider(scrapy.Spider):
             if "артикул" in prop_name and prop_value:
                 found_skus.append(prop_value)
 
-        # 2. Проверяем, совпал ли хоть один из найденных артикулов (включая аналоги)
         is_match = any(self.match_articles(requested_article, sku) for sku in found_skus)
 
         if is_match:
             final_price = "Не найдено"
-
-            # 3. Достаем цену по приоритетам верстки
             meta_price = response.css('meta[itemprop="price"]::attr(content)').get()
             price_value_text = response.css('.price_value::text').get()
 
@@ -110,7 +117,6 @@ class WilmartSpider(scrapy.Spider):
                 except ValueError:
                     final_price = meta_price
             elif price_value_text:
-                # Сценарий для матрицы цен из нового скриншота (.price_value)
                 price_raw = "".join(response.css('.price_value ::text').getall()).strip()
                 clean_price_str = re.sub(r'\s+', '', price_raw)
                 price_match = re.search(r'[\d.,]+', clean_price_str)
@@ -120,7 +126,6 @@ class WilmartSpider(scrapy.Spider):
                     except ValueError:
                         final_price = price_raw
             else:
-                # Резервный текстовый сбор по всем блокам цен
                 price_raw = "".join(response.css('.wrap_price .price *::text, .prices_block *::text').getall()).strip()
                 if price_raw:
                     clean_price_str = re.sub(r'\s+', '', price_raw)
@@ -135,6 +140,7 @@ class WilmartSpider(scrapy.Spider):
                 "article": requested_article,
                 "site": "wilmart-sale.com",
                 "price": final_price,
+                "url": response.url,
             }
         else:
             yield {
