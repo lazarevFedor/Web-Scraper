@@ -82,7 +82,7 @@ class WilmartSpider(scrapy.Spider):
             yield {
                 "article": requested_article,
                 "site": "wilmart-sale.com",
-                "price": "Не найдено",
+                "price": "",
             }
 
     def parse_product(self, response):
@@ -107,7 +107,7 @@ class WilmartSpider(scrapy.Spider):
         is_match = any(self.match_articles(requested_article, sku) for sku in found_skus)
 
         if is_match:
-            final_price = "Не найдено"
+            final_price = ""
             meta_price = response.css('meta[itemprop="price"]::attr(content)').get()
             price_value_text = response.css('.price_value::text').get()
 
@@ -146,7 +146,7 @@ class WilmartSpider(scrapy.Spider):
             yield {
                 "article": requested_article,
                 "site": "wilmart-sale.com",
-                "price": "Не найдено",
+                "price": "",
             }
 
     def match_articles(self, requested, found_sku_text):

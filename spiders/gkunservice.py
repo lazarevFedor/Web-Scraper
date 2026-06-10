@@ -55,20 +55,18 @@ class GkunserviceSpider(scrapy.Spider):
                 if not price_raw:
                     price_raw = "".join(item.css('.price-current *::text').getall()).strip()
 
-                # ПРОВЕРКА: Если цена «по запросу», сразу пишем "Не найдено"
                 if "запрос" in price_raw.lower():
-                    final_price = "Не найдено"
+                    final_price = ""
                 else:
-                    # Очищаем строку от пробелов и переносов
                     clean_price_str = re.sub(r'\s+', '', price_raw.replace('\xa0', ''))
                     price_match = re.search(r'[\d.,]+', clean_price_str)
 
-                    final_price = "Не найдено"
+                    final_price = ""
                     if price_match:
                         try:
                             final_price = float(price_match.group(0).replace(",", "."))
                         except ValueError:
-                            final_price = "Не найдено"  # Защита на случай некорректного формата данных
+                            final_price = ""
 
                 yield {
                     "article": response.meta.get("requested_article") or response.meta.get("original_article", requested_article),
@@ -81,7 +79,7 @@ class GkunserviceSpider(scrapy.Spider):
         yield {
             "article": requested_article,
             "site": "gkunservice.ru",
-            "price": "Не найдено",
+            "price": "",
             "url": response.url,
         }
 

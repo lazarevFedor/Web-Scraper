@@ -72,7 +72,7 @@ class MixtcarSpider(scrapy.Spider):
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",
-                "price": "Не найдено",
+                "price": "",
             }
 
     def parse_product(self, response):
@@ -87,7 +87,7 @@ class MixtcarSpider(scrapy.Spider):
         if found_sku and self.match_articles(requested_article, found_sku):
             price_raw = "".join(response.css(".card-b__price ::text").getall()).strip()
 
-            final_price = "Не найдено"
+            final_price = ""
             if price_raw:
                 clean_price_str = re.sub(r"\s+", "", price_raw)
 
@@ -112,7 +112,7 @@ class MixtcarSpider(scrapy.Spider):
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",
-                "price": "Не найдено",
+                "price": "",
             }
 
     def match_articles(self, requested, found_sku_text):

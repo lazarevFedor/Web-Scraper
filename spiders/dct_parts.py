@@ -38,7 +38,7 @@ class DctPartsSpider(scrapy.Spider):
 
     @staticmethod
     def _normalize_price(found_price):
-        final_price = "Не найдено"
+        final_price = ""
 
         if found_price:
             try:
