@@ -14,6 +14,7 @@ from spiders.dct_parts import DctPartsSpider
 from spiders.mixtcar import MixtcarSpider
 from spiders.wilmart import WilmartSpider
 from spiders.gkunservice import GkunserviceSpider
+from forkshop_parser import run_forkshop
 
 
 def load_articles(file_path):
@@ -34,39 +35,24 @@ def load_articles(file_path):
 
 async def main():
     EXCEL_FILE = "Product_price_list.xlsx"
-
     cache.init_db()
+
+    loop = asyncio.get_running_loop()
 
     print("[MAIN] Чтение артикулов...")
     articles_to_parse = load_articles(EXCEL_FILE)
-
     if not articles_to_parse:
         return
 
     configure_logging({"LOG_LEVEL": "INFO"})
-
     all_results = []
-
-    runner = CrawlerRunner(settings={
-        "USER_AGENT": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/120.0.0.0 Safari/537.36"
-        ),
-        "ROBOTSTXT_OBEY": False,
-        "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
-        "CONCURRENT_REQUESTS": 8,
-        "DOWNLOAD_DELAY": 0.3,
-    })
-
-    print("[MAIN] Запуск асинхронного паука Scrapy...")
-
-    loop = asyncio.get_running_loop()
 
     spiders_to_run = [DctPartsSpider, MixtcarSpider, WilmartSpider, GkunserviceSpider]
 
+    runner = CrawlerRunner()
     deferreds = []
     results_lists = []
+
     for spider_cls in spiders_to_run:
         spider_name = getattr(spider_cls, "name", spider_cls.__name__)
         spider_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
@@ -78,19 +64,29 @@ async def main():
         d = runner.crawl(spider_cls, articles=spider_articles, results=results)
         deferreds.append(d)
 
-    futures = [d.asFuture(loop) for d in deferreds]
-    await asyncio.gather(*futures)
-    for lst in results_lists:
-        all_results.extend(lst)
-    print("[MAIN] Асинхронный пул задач завершен.")
+    if deferreds:
+        futures = [d.asFuture(loop) for d in deferreds]
+        await asyncio.gather(*futures)
+        for lst in results_lists:
+            all_results.extend(lst)
+        print("[MAIN] Асинхронный пул задач Scrapy завершен.")
+    else:
+        print("[MAIN] Нет задач для пула Scrapy.")
+
+    forkshop_res = await asyncio.to_thread(run_forkshop, articles_to_parse, bypass_cache=True)
+
+    all_results.extend(forkshop_res)
 
     rows = []
     for res in all_results:
+        price = res.get("price")
+        url = res.get("url", "") if price != "Не найдено" else ""
+
         rows.append({
             "Артикул": res.get("article"),
             "Сайт": res.get("site"),
-            "Цена": res.get("price"),
-            "Ссылка на товар": res.get("url", ""),
+            "Цена": price,
+            "Ссылка на товар": url,
         })
 
     if rows:
