@@ -33,7 +33,6 @@ class DctPartsSpider(scrapy.Spider):
             )
 
     def _requested_article_from_response(self, response):
-        # Сначала из requested_article, затем из original_article
         return response.meta.get("requested_article") or response.meta.get("original_article", "Unknown")
 
     @staticmethod
@@ -55,7 +54,6 @@ class DctPartsSpider(scrapy.Spider):
         return final_price
 
     def parse(self, response):
-        # Берём артикул из meta, затем из original_article, иначе пытаемся найти артикул в URL
         requested_article = (
             response.meta.get("requested_article")
             or response.meta.get("original_article")
@@ -125,5 +123,5 @@ class DctPartsSpider(scrapy.Spider):
             "article": requested_article,
             "site": "dct-parts.ru",
             "price": self._normalize_price(found_price),
-            "url": response.url,
+            "url": response.url if self._normalize_price(found_price) != "" else "",
         }

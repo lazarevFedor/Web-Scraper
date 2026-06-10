@@ -80,7 +80,7 @@ class GkunserviceSpider(scrapy.Spider):
             "article": requested_article,
             "site": "gkunservice.ru",
             "price": "",
-            "url": response.url,
+            "url": "",
         }
 
     def match_articles(self, requested, found_text):
