@@ -27,6 +27,7 @@ jobs:
     - name: Build EXE with PyInstaller
       run: |
         pyinstaller --noconsole `
+            --onefile `
             --clean `
             --name="PriceParser" `
             --collect-all playwright `
