@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import random
+import sys  # Добавлен импорт для работы с аргументами GUI
 from twisted.internet import asyncioreactor
 
 # Обязательная установка реактора до импорта Scrapy
@@ -57,7 +58,6 @@ async def handle_robot_page(page):
     if "нам кажется, что вы робот" in html_content or "captcha" in page.url:
         print("\n🚨 [FORKSHOP] Обнаружена заглушка защиты от роботов!", flush=True)
 
-        # Ищем кнопку "Продолжить" (как на image_968b3b.png)
         continue_button = page.locator("button, input[type='submit'], .btn").filter(has_text="Продолжить").first
         if await continue_button.count() > 0:
             print("[FORKSHOP] Пробуем автоматически нажать 'Продолжить'...", flush=True)
@@ -66,7 +66,6 @@ async def handle_robot_page(page):
             await page.wait_for_load_state("domcontentloaded")
             await asyncio.sleep(2)
 
-        # Если автоматика не помогла — ждем ручного решения в Хроме
         if "нам кажется, что вы робот" in await page.content() or "captcha" in page.url:
             print("🚨 Авто-клик не помог. Пожалуйста, решите капчу/нажмите кнопку прямо в окне Chrome.", flush=True)
             print("👉 Скрипт автоматически продолжит работу, как только вы пройдете проверку.", flush=True)
@@ -99,12 +98,11 @@ async def run_forkshop_playwright(articles_to_parse):
 
             for index, article in enumerate(forkshop_articles, 1):
                 print(f"[{index}/{len(forkshop_articles)}] [FORKSHOP] Ищем артикул: {article}", flush=True)
-                await asyncio.sleep(random.uniform(4.0, 6.5))  # Безопасная пауза
+                await asyncio.sleep(random.uniform(4.0, 6.5))
 
                 try:
                     await handle_robot_page(page)
 
-                    # Ждем появления поисковой строки
                     try:
                         await page.wait_for_selector("input#oem", timeout=5000)
                         search_input = page.locator("input#oem").first
@@ -120,22 +118,15 @@ async def run_forkshop_playwright(articles_to_parse):
 
                     # === НАДЕЖНАЯ ТРЕХСТУПЕНЧАТАЯ ОЧИСТКА ПОЛЯ ===
                     await search_input.click()
-
-                    # Шаг 1: Тройной клик (выделяет весь текст внутри input) и удаление
                     await search_input.click(click_count=3)
                     await page.keyboard.press("Backspace")
                     await asyncio.sleep(0.1)
-
-                    # Шаг 2: Стандартная очистка через fill
                     await search_input.fill("")
-
-                    # Шаг 3: Жесткое обнуление через JS (на случай заклинивания автокомплита)
                     await search_input.evaluate(
                         "el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }")
                     await asyncio.sleep(0.3)
                     # =============================================
 
-                    # Печатаем артикул посимвольно (имитация человека)
                     await search_input.press_sequentially(article, delay=random.randint(60, 150))
                     await asyncio.sleep(0.5)
                     await page.keyboard.press("Enter")
@@ -143,7 +134,6 @@ async def run_forkshop_playwright(articles_to_parse):
                     await page.wait_for_load_state("domcontentloaded", timeout=25000)
                     await asyncio.sleep(1.5)
 
-                    # Забираем актуальную цену
                     raw_price = await page.evaluate('''() => {
                         const salePrice = document.querySelector(".b-nep-mstd-price .sale-price-content");
                         if (salePrice) return salePrice.textContent.trim();
@@ -155,7 +145,6 @@ async def run_forkshop_playwright(articles_to_parse):
                     price = clean_forkshop_price(raw_price)
                     url = page.url
 
-                    # Если на странице поиска не нашлось, проверяем ссылку на товар
                     if not price:
                         product_link = page.locator("a.b-nep-mstd-pname").first
                         if await product_link.count() > 0:
@@ -175,20 +164,13 @@ async def run_forkshop_playwright(articles_to_parse):
 
                     print(f"   Результат: {price} {'' if 'Найдено' in str(price) else 'руб.'}", flush=True)
 
-                    results.append({
-                        "article": article,
-                        "site": "forkshop.ru",
-                        "price": price,
-                        "url": url
-                    })
-
+                    results.append({"article": article, "site": "forkshop.ru", "price": price, "url": url})
                     cache.mark_processed(spider_name, article)
 
                 except Exception as item_err:
                     print(f"   💥 [FORKSHOP] Ошибка обработки артикула {article}: {item_err}", flush=True)
-                    results.append({
-                        "article": article, "site": "forkshop.ru", "price": "Ошибка загрузки", "url": page.url
-                    })
+                    results.append(
+                        {"article": article, "site": "forkshop.ru", "price": "Ошибка загрузки", "url": page.url})
 
         except Exception as e:
             print(f"❌ [FORKSHOP] Критическая ошибка CDP-сессии: {e}", flush=True)
@@ -196,16 +178,18 @@ async def run_forkshop_playwright(articles_to_parse):
     return results
 
 
-async def main():
-    EXCEL_FILE = "Product_price_list.xlsx"
-
+async def main(excel_file, selected_sites):
     cache.init_db()
 
-    print("[MAIN] Чтение артикулов...")
-    articles_to_parse = load_articles(EXCEL_FILE)
+    print(f"[MAIN] Чтение артикулов из файла: {excel_file}...", flush=True)
+    articles_to_parse = load_articles(excel_file)
 
     if not articles_to_parse:
+        print("[MAIN] Список артикулов пуст или файл не найден!", flush=True)
         return
+
+    # Передаем маркер количества артикулов для корректного расчета прогресс-бара в GUI
+    print(f"[TOTAL_ARTICLES]:{len(articles_to_parse)}", flush=True)
 
     configure_logging({"LOG_LEVEL": "INFO"})
     all_results = []
@@ -223,35 +207,49 @@ async def main():
         "DOWNLOAD_DELAY": 0.3,
     })
 
-    print("[MAIN] Запуск асинхронного пула Scrapy...")
-    loop = asyncio.get_running_loop()
-    spiders_to_run = [DctPartsSpider, MixtcarSpider, WilmartSpider, GkunserviceSpider]
+    # Карта соответствия системных имен сайтов и классов пауков Scrapy
+    scrapy_mapping = {
+        "dct-parts.ru": DctPartsSpider,
+        "mixtcar.ru": MixtcarSpider,
+        "wilmart-sale.com": WilmartSpider,
+        "gkunservice.ru": GkunserviceSpider
+    }
 
-    deferreds = []
-    results_lists = []
-    for spider_cls in spiders_to_run:
-        spider_name = getattr(spider_cls, "name", spider_cls.__name__)
-        spider_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
-        if not spider_articles:
-            print(f"[MAIN] Для паука {spider_name} нет новых артикулов — пропускаем.", flush=True)
-            continue
-        results = []
-        results_lists.append(results)
-        d = runner.crawl(spider_cls, articles=spider_articles, results=results)
-        deferreds.append(d)
+    # Динамически формируем список пауков на основе переданных "галочек" из GUI
+    spiders_to_run = [scrapy_mapping[site] for site in selected_sites if site in scrapy_mapping]
 
-    if deferreds:
-        futures = [d.asFuture(loop) for d in deferreds]
-        await asyncio.gather(*futures)
-        for lst in results_lists:
-            all_results.extend(lst)
-        print("[MAIN] Асинхронный пул Scrapy завершен.")
+    if spiders_to_run:
+        print("[MAIN] Запуск асинхронного пула Scrapy для выбранных сайтов...", flush=True)
+        loop = asyncio.get_running_loop()
+        deferreds = []
+        results_lists = []
+
+        for spider_cls in spiders_to_run:
+            spider_name = getattr(spider_cls, "name", spider_cls.__name__)
+            spider_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
+            if not spider_articles:
+                print(f"[MAIN] Для паука {spider_name} нет новых артикулов — пропускаем.", flush=True)
+                continue
+            results = []
+            results_lists.append(results)
+            d = runner.crawl(spider_cls, articles=spider_articles, results=results)
+            deferreds.append(d)
+
+        if deferreds:
+            futures = [d.asFuture(loop) for d in deferreds]
+            await asyncio.gather(*futures)
+            for lst in results_lists:
+                all_results.extend(lst)
+            print("[MAIN] Асинхронный пул Scrapy завершен.", flush=True)
     else:
-        print("[MAIN] Нет новых артикулов для Scrapy пауков.")
+        print("[MAIN] Нет выбранных Scrapy пауков для запуска.", flush=True)
 
     # --- ФАЗА 2: PLAYWRIGHT (FORKSHOP) ---
-    forkshop_res = await run_forkshop_playwright(articles_to_parse)
-    all_results.extend(forkshop_res)
+    if "forkshop.ru" in selected_sites:
+        forkshop_res = await run_forkshop_playwright(articles_to_parse)
+        all_results.extend(forkshop_res)
+    else:
+        print("[MAIN] forkshop.ru не выбран в GUI — пропускаем фазу Playwright.", flush=True)
 
     # --- ФАЗА 3: СОХРАНЕНИЕ РЕЗУЛЬТАТОВ ---
     rows = []
@@ -275,7 +273,18 @@ async def main():
 if __name__ == "__main__":
     from twisted.internet import reactor
 
-    future = asyncio.ensure_future(main())
+    # Читаем аргументы командной строки от QProcess.
+    # Если скрипт запущен вручную без параметров — используем дефолтные значения.
+    excel_arg = sys.argv[1] if len(sys.argv) > 1 else "Product_price_list.xlsx"
+
+    if len(sys.argv) > 2:
+        sites_arg = sys.argv[2].split(",")
+    else:
+        # Если запускаем руками — парсим всё подряд
+        sites_arg = ["dct-parts.ru", "mixtcar.ru", "wilmart-sale.com", "gkunservice.ru", "forkshop.ru"]
+
+    # Передаем распарсенные аргументы в функцию main
+    future = asyncio.ensure_future(main(excel_arg, sites_arg))
 
 
     def stop_reactor(result):
