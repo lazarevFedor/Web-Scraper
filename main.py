@@ -3,15 +3,48 @@ import os
 import re
 import random
 import sys
-from datetime import datetime  # Добавлено для работы с датой
-from pathlib import Path  # Добавлено для удобной работы с путями
+import socket
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+# === БЛОК ПРИНУДИТЕЛЬНОГО СБОРА ЗАВИСИМОСТЕЙ SCRAPY ДЛЯ PYINSTALLER ===
+try:
+    import scrapy.core.downloader.handlers.http
+    import scrapy.core.downloader.handlers.http11  # <- КРИТИЧЕСКИ ВАЖНО ДЛЯ НОВЫХ ВЕРСИЙ SCRAPY
+    import scrapy.core.downloader.handlers.https
+    import scrapy.core.scheduler
+    import scrapy.squeues
+    import scrapy.spiderloader
+    import scrapy.statscollectors
+    import scrapy.logformatter
+    import scrapy.extensions.logstats
+    import scrapy.extensions.corestats
+    import scrapy.downloadermiddlewares.robotstxt
+    import scrapy.downloadermiddlewares.httpcompression
+    import scrapy.downloadermiddlewares.redirect
+    import scrapy.downloadermiddlewares.retry
+    import scrapy.downloadermiddlewares.cookies
+    import scrapy.downloadermiddlewares.useragent
+    import scrapy.downloadermiddlewares.defaultheaders
+    import scrapy.spidermiddlewares.httperror
+    import scrapy.spidermiddlewares.offsite
+except ImportError:
+    pass
+# =====================================================================
+
 from twisted.internet import asyncioreactor
 
-# Обязательная установка реактора до импорта Scrapy
 asyncioreactor.install()
+
+# === БЛОК ИСПРАВЛЕНИЯ СОВМЕСТИМОСТИ SCRAPY И PYINSTALLER ===
+import scrapy.utils.misc
+scrapy.utils.misc.warn_on_generator_with_return_value = lambda *args, **kwargs: None
+# ==========================================================
 
 import pandas as pd
 import cache
+import pipelines
 from scrapy.crawler import CrawlerRunner
 from scrapy.utils.log import configure_logging
 from playwright.async_api import async_playwright
@@ -20,6 +53,53 @@ from spiders.dct_parts import DctPartsSpider
 from spiders.mixtcar import MixtcarSpider
 from spiders.wilmart import WilmartSpider
 from spiders.gkunservice import GkunserviceSpider
+
+
+def is_chrome_port_open(port=9222):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+        return s.connect_ex(('127.0.0.1', port)) == 0
+
+
+async def ensure_chrome_debugging():
+    if is_chrome_port_open(9222):
+        print("[CHROME] Порт отладки 9222 уже открыт. Подключаемся...", flush=True)
+        return True
+
+    print("[CHROME] Порт 9222 закрыт. Пытаемся автоматически запустить Chrome...", flush=True)
+
+    paths = []
+    if sys.platform == "win32":
+        paths = [
+            Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Google\\Chrome\\Application\\chrome.exe",
+            Path(os.environ.get("ProgramFiles(x86)",
+                                "C:\\Program Files (x86)")) / "Google\\Chrome\\Application\\chrome.exe",
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Google\\Chrome\\Application\\chrome.exe"
+        ]
+    elif sys.platform == "darwin":
+        paths = [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")]
+    else:
+        paths = [Path("/usr/bin/google-chrome"), Path("/usr/bin/chromium-browser")]
+
+    chrome_path = None
+    for p in paths:
+        if p.exists():
+            chrome_path = str(p)
+            break
+
+    if not chrome_path:
+        print("[ERROR] Не удалось автоматически найти Google Chrome в системе!", flush=True)
+        return False
+
+    args = [chrome_path, "--remote-debugging-port=9222", "--no-first-run", "--no-default-browser-check"]
+    try:
+        subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"[CHROME] Успешно запущен: {chrome_path}", flush=True)
+        await asyncio.sleep(2)  # Даем время Chrome инициализировать порт
+        return True
+    except Exception as e:
+        print(f"[ERROR] Ошибка при автоматическом запуске Chrome: {e}", flush=True)
+        return False
 
 
 def load_articles(file_path):
@@ -57,33 +137,48 @@ async def handle_robot_page(page):
 
     if "нам кажется, что вы робот" in html_content or "captcha" in page.url:
         print("\n🚨 [FORKSHOP] Обнаружена заглушка защиты от роботов!", flush=True)
-
         continue_button = page.locator("button, input[type='submit'], .btn").filter(has_text="Продолжить").first
         if await continue_button.count() > 0:
-            print("[FORKSHOP] Пробуем автоматически нажать 'Продолжить'...", flush=True)
             await asyncio.sleep(random.uniform(1.5, 2.5))
             await continue_button.click()
             await page.wait_for_load_state("domcontentloaded")
             await asyncio.sleep(2)
 
         if "нам кажется, что вы робот" in await page.content() or "captcha" in page.url:
-            print("🚨 Авто-клик не помог. Пожалуйста, решите капчу/нажмите кнопку прямо в окне Chrome.", flush=True)
-            print("👉 Скрипт автоматически продолжит работу, как только вы пройдете проверку.", flush=True)
+            print("🚨 Пожалуйста, решите капчу вручную в открывшемся браузере Chrome.", flush=True)
             while "нам кажется, что вы робот" in await page.content() or "captcha" in page.url:
                 await asyncio.sleep(2)
-            print("[FORKSHOP] Заглушка успешно пройдена! Возвращаемся к парсингу.", flush=True)
+            print("[FORKSHOP] Заглушка пройдена!", flush=True)
 
 
 async def run_forkshop_playwright(articles_to_parse):
+    """Асинхронный парсер ForkShop через CDP подключение"""
     spider_name = "forkshop"
-    forkshop_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
+
+    forkshop_articles = []
+    results = []
+
+    for a in articles_to_parse:
+        if cache.is_processed(spider_name, a):
+            cached = cache.get_cached_result(spider_name, a)
+            if cached:
+                results.append({
+                    "article": a,
+                    "site": "forkshop.ru",
+                    "price": cached.get("price"),
+                    "url": cached.get("url")
+                })
+        else:
+            forkshop_articles.append(a)
 
     if not forkshop_articles:
-        print("[MAIN -> FORKSHOP] Нет новых артикулов для forkshop.ru — пропускаем.", flush=True)
-        return []
+        print("[MAIN -> FORKSHOP] Нет новых артикулов для forkshop.ru — все данные загружены из кэша.", flush=True)
+        return results
+
+    # Перед запуском Playwright проверяем и при необходимости открываем Chrome с отладкой
+    await ensure_chrome_debugging()
 
     print(f"\n=== ФАЗА 2: Запуск парсинга forkshop.ru через CDP ({len(forkshop_articles)} арт.) ===", flush=True)
-    results = []
 
     async with async_playwright() as p:
         try:
@@ -109,8 +204,7 @@ async def run_forkshop_playwright(articles_to_parse):
                         search_input = None
 
                     if not search_input:
-                        print(f"⚠️ [FORKSHOP] Строка 'input#oem' не найдена. Пробуем перезагрузить главную...",
-                              flush=True)
+                        print(f"⚠️ [FORKSHOP] Строка 'input#oem' не найдена. Пробуем перезагрузить главную...", flush=True)
                         await page.goto("https://forkshop.ru/", wait_until="domcontentloaded")
                         await handle_robot_page(page)
                         search_input = page.locator("input#oem").first
@@ -120,8 +214,7 @@ async def run_forkshop_playwright(articles_to_parse):
                     await page.keyboard.press("Backspace")
                     await asyncio.sleep(0.1)
                     await search_input.fill("")
-                    await search_input.evaluate(
-                        "el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }")
+                    await search_input.evaluate("el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }")
                     await asyncio.sleep(0.3)
 
                     await search_input.press_sequentially(article, delay=random.randint(60, 150))
@@ -150,8 +243,7 @@ async def run_forkshop_playwright(articles_to_parse):
                                 prod_url = href if href.startswith("http") else f"https://forkshop.ru{href}"
                                 await page.goto(prod_url, wait_until="domcontentloaded")
                                 await handle_robot_page(page)
-                                raw_price = await page.evaluate(
-                                    '() => document.querySelector(".b-nep-mstd-price")?.textContent')
+                                raw_price = await page.evaluate('() => document.querySelector(".b-nep-mstd-price")?.textContent')
                                 price = clean_forkshop_price(raw_price)
                                 url = prod_url
 
@@ -161,13 +253,21 @@ async def run_forkshop_playwright(articles_to_parse):
 
                     print(f"   Результат: {price} {'' if 'Найдено' in str(price) else 'руб.'}", flush=True)
 
-                    results.append({"article": article, "site": "forkshop.ru", "price": price, "url": url})
-                    cache.mark_processed(spider_name, article)
+                    results.append({
+                        "article": article,
+                        "site": "forkshop.ru",
+                        "price": price,
+                        "url": url
+                    })
+
+                    # Сохраняем в кэш не только факт прохода, но и цену со ссылкой
+                    cache.mark_processed(spider_name, article, price=str(price), url=url)
 
                 except Exception as item_err:
                     print(f"   💥 [FORKSHOP] Ошибка обработки артикула {article}: {item_err}", flush=True)
-                    results.append(
-                        {"article": article, "site": "forkshop.ru", "price": "Ошибка загрузки", "url": page.url})
+                    results.append({
+                        "article": article, "site": "forkshop.ru", "price": "Ошибка загрузки", "url": page.url
+                    })
 
         except Exception as e:
             print(f"❌ [FORKSHOP] Критическая ошибка CDP-сессии: {e}", flush=True)
@@ -178,11 +278,11 @@ async def run_forkshop_playwright(articles_to_parse):
 async def main(excel_file, selected_sites):
     cache.init_db()
 
-    print(f"[MAIN] Чтение артикулов из файла: {excel_file}...", flush=True)
+    print(f"[MAIN] Чтение артикулов: {excel_file}...", flush=True)
     articles_to_parse = load_articles(excel_file)
 
     if not articles_to_parse:
-        print("[MAIN] Список артикулов пуст или файл не найден!", flush=True)
+        print("[MAIN] Список артикулов пуст!", flush=True)
         return
 
     print(f"[TOTAL_ARTICLES]:{len(articles_to_parse)}", flush=True)
@@ -193,9 +293,8 @@ async def main(excel_file, selected_sites):
     # --- ФАЗА 1: SCRAPY SPIDERS ---
     runner = CrawlerRunner(settings={
         "USER_AGENT": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/120.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         ),
         "ROBOTSTXT_OBEY": False,
         "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
@@ -210,20 +309,37 @@ async def main(excel_file, selected_sites):
         "gkunservice.ru": GkunserviceSpider
     }
 
+    # ИСПРАВЛЕННЫЙ БАГ: Фильтруем пулы на основе переданных из GUI галочек (selected_sites)
     spiders_to_run = [scrapy_mapping[site] for site in selected_sites if site in scrapy_mapping]
 
     if spiders_to_run:
-        print("[MAIN] Запуск асинхронного пула Scrapy...", flush=True)
+        print("[MAIN] Запуск асинхронного пула Scrapy...")
         loop = asyncio.get_running_loop()
+
         deferreds = []
         results_lists = []
 
         for spider_cls in spiders_to_run:
             spider_name = getattr(spider_cls, "name", spider_cls.__name__)
-            spider_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
+
+            spider_articles = []
+            for a in articles_to_parse:
+                if cache.is_processed(spider_name, a):
+                    cached = cache.get_cached_result(spider_name, a)
+                    if cached:
+                        all_results.append({
+                            "article": a,
+                            "site": spider_name,
+                            "price": cached.get("price"),
+                            "url": cached.get("url")
+                        })
+                else:
+                    spider_articles.append(a)
+
             if not spider_articles:
-                print(f"[MAIN] Для паука {spider_name} нет новых артикулов — пропускаем.", flush=True)
+                print(f"[MAIN] Для паука {spider_name} нет новых артикулов — данные добавлены из кэша.", flush=True)
                 continue
+
             results = []
             results_lists.append(results)
             d = runner.crawl(spider_cls, articles=spider_articles, results=results)
@@ -234,7 +350,9 @@ async def main(excel_file, selected_sites):
             await asyncio.gather(*futures)
             for lst in results_lists:
                 all_results.extend(lst)
-            print("[MAIN] Асинхронный пул Scrapy завершен.", flush=True)
+            print("[MAIN] Асинхронный пул Scrapy завершен.")
+        else:
+            print("[MAIN] Нет новых артикулов для Scrapy пауков (все загружены из кэша).")
 
     # --- ФАЗА 2: PLAYWRIGHT (FORKSHOP) ---
     if "forkshop.ru" in selected_sites:
@@ -253,39 +371,13 @@ async def main(excel_file, selected_sites):
 
     if rows:
         df_out = pd.DataFrame(rows)
-
-        # Динамическое определение путей на основе требований
         input_path = Path(excel_file)
-        target_dir = input_path.parent  # Получаем ту же директорию, где лежит исходный файл
+        target_dir = input_path.parent
 
-        # Формат имени: year_month_date_parsed_prices.xlsx
         date_prefix = datetime.now().strftime("%Y_%m_%d_%H_%M")
-        out_filename = f"{date_prefix}_parsed_prices.xlsx"
-
-        out_file = target_dir / out_filename
+        out_file = target_dir / f"{date_prefix}_parsed_prices.xlsx"
 
         df_out.to_excel(out_file, index=False)
         print(f"\n[MAIN] Все задачи выполнены! Результаты сохранены в {out_file}", flush=True)
     else:
         print("[MAIN] Результаты пусты, итоговый файл не создан", flush=True)
-
-
-if __name__ == "__main__":
-    from twisted.internet import reactor
-
-    excel_arg = sys.argv[1] if len(sys.argv) > 1 else "Product_price_list.xlsx"
-
-    if len(sys.argv) > 2:
-        sites_arg = sys.argv[2].split(",")
-    else:
-        sites_arg = ["dct-parts.ru", "mixtcar.ru", "wilmart-sale.com", "gkunservice.ru", "forkshop.ru"]
-
-    future = asyncio.ensure_future(main(excel_arg, sites_arg))
-
-
-    def stop_reactor(result):
-        reactor.stop()
-
-
-    future.add_done_callback(stop_reactor)
-    reactor.run()

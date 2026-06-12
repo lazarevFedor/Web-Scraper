@@ -12,8 +12,15 @@ class MemoryCollectorPipeline:
             spider_name = getattr(spider, "name", spider.__class__.__name__)
             if article and str(article) != "Unknown":
                 article_str = str(article)
-                cache.mark_processed(spider_name, article_str)
-                print(f"[PIPELINE] Marked processed: {spider_name} | article: {article_str}", flush=True)
+
+                # Безопасно вытаскиваем цену и url из перехваченного Scrapy-item
+                price_str = str(item.get("price", ""))
+                url_str = item.get("url", "")
+
+                # Передаем расширенные данные в кэш
+                cache.mark_processed(spider_name, article_str, price=price_str, url=url_str)
+                print(f"[PIPELINE] Marked processed: {spider_name} | article: {article_str} | price: {price_str}",
+                      flush=True)
             else:
                 if article:
                     print(f"[PIPELINE] Skipping marking 'Unknown' article for spider {spider_name}", flush=True)

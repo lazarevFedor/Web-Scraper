@@ -3,6 +3,7 @@ import os
 import sqlite3
 from pathlib import Path
 import psutil
+import datetime
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -16,12 +17,11 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Панель управления Парсингом Прайсов")
-        self.setMinimumSize(600, 350)  # Уменьшили высоту окна, так как логи убраны
+        self.setMinimumSize(600, 350)
 
         self.process = None
         self.is_paused = False
 
-        # Переменные для расчета прогресса
         self.total_articles = 0
         self.processed_articles = 0
         self.selected_sites_count = 0
@@ -105,7 +105,8 @@ class MainWindow(QMainWindow):
         reply = QMessageBox.question(self, "Очистка кэша", "Полностью очистить базу кэша?",
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply == QMessageBox.StandardButton.Yes:
-            db_path = Path(__file__).parent / "parse_cache.db"
+            db_path = Path(sys.executable).parent / "parse_cache.db" if getattr(sys, 'frozen', False) else Path(
+                __file__).parent / "parse_cache.db"
             if db_path.exists():
                 try:
                     conn = sqlite3.connect(db_path)
@@ -147,6 +148,15 @@ class MainWindow(QMainWindow):
         self.btn_cancel.setEnabled(True)
         self.btn_pause.setText("⏸️ Пауза")
 
+        # Очищаем или создаем пустой файл сессионного лога перед запуском
+        log_path = Path(sys.executable).parent / "session_log.txt" if getattr(sys, 'frozen', False) else Path(
+            __file__).parent / "session_log.txt"
+        try:
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write(f"=== ЗАПУСК СЕССИИ ПАРСИНГА: {datetime.now()} ===\n")
+        except:
+            pass
+
         self.process = QProcess()
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.handle_output)
@@ -156,14 +166,22 @@ class MainWindow(QMainWindow):
         self.process.start(sys.executable, ["main.py", excel_path, sites_str])
 
     def handle_output(self):
-        """Фоновое чтение вывода для управления прогресс-баром"""
         data = self.process.readAllStandardOutput().data().decode('utf-8', errors='ignore')
+
+        # ЗАПИСЬ ВСЕХ СЫРЫХ ЛОГОВ (ВКЛЮЧАЯ СКРЫТЫЕ ОШИБКИ SCRAPY) В ФАЙЛ
+        log_path = Path(sys.executable).parent / "session_log.txt" if getattr(sys, 'frozen', False) else Path(
+            __file__).parent / "session_log.txt"
+        try:
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write(data)
+        except:
+            pass
+
         for line in data.splitlines():
             clean_line = line.strip()
             if not clean_line:
                 continue
 
-            # Парсинг общего количества артикулов
             if "[TOTAL_ARTICLES]:" in clean_line:
                 try:
                     self.total_articles = int(clean_line.split(":")[-1])
@@ -173,12 +191,10 @@ class MainWindow(QMainWindow):
                 except:
                     pass
 
-            # Шаг прогресса Scrapy
             elif "[PIPELINE] Marked processed:" in clean_line:
                 self.increment_progress("Scrapy обрабатывает данные...")
 
-            # Шаг прогресса Playwright
-            elif "[FORKSHOP] Обработка" in clean_line or "Результат:" in clean_line:
+            elif "[FORKSHOP] Ищем" in clean_line or "Результат:" in clean_line:
                 if "Результат:" in clean_line:
                     self.increment_progress("Forkshop: Получена цена")
 
@@ -197,20 +213,21 @@ class MainWindow(QMainWindow):
                 if not self.is_paused:
                     os_process.suspend()
                     self.is_paused = True
-                    self.btn_pause.setText("▶️ Продолжить")
-                    self.lbl_status.setText("Статус: На паузе (процесс заморожен)")
+                    self.btn_pause.setText("▶️ Continuum")
+                    self.lbl_status.setText("Статус: На паузе")
                 else:
                     os_process.resume()
                     self.is_paused = False
                     self.btn_pause.setText("⏸️ Пауза")
                     self.lbl_status.setText("Статус: Выполнение...")
+            except psutil.AccessDenied:
+                QMessageBox.warning(self, "Ограничение ОС", "ОС запретила заморозку процесса.")
             except Exception as e:
                 self.lbl_status.setText(f"Статус: Ошибка паузы {e}")
 
     def cancel_scraping(self):
         if self.process and self.process.state() == QProcess.ProcessState.Running:
-            reply = QMessageBox.question(self, "Прерывание",
-                                         "Вы действительно хотите принудительно остановить парсинг?",
+            reply = QMessageBox.question(self, "Прерывание", "Остановить парсинг?",
                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if reply == QMessageBox.StandardButton.Yes:
                 if self.is_paused:
@@ -226,15 +243,60 @@ class MainWindow(QMainWindow):
         self.btn_pause.setText("⏸️ Пауза")
 
         if exit_status == QProcess.ExitStatus.NormalExit and exit_code == 0:
-            self.lbl_status.setText("Статус: Успешно завершено!")
+            self.lbl_status.setText("Статус: Завершено!")
             QMessageBox.information(self, "Готово",
-                                    "Парсинг успешно завершен! Результаты сохранены в папку с исходным файлом.")
+                                    "Парсинг завершен! Проверьте папку исходного файла на наличие отчета.")
         else:
-            self.lbl_status.setText(f"Статус: Процесс завершился с кодом {exit_code}")
+            self.lbl_status.setText(f"Статус: Код завершения {exit_code}")
+            QMessageBox.critical(self, "Ошибка выполнения",
+                                 "Фоновый процесс завершился со сбоем. Изучите файл 'session_log.txt'.")
 
 
+# --- БЛОК РОУТИНГА ДЛЯ КРОСС-ПЛАТФОРМЕННОЙ СБОРКИ ---
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    window = MainWindow()
-    window.show()
-    sys.exit(app.exec())
+    if len(sys.argv) > 1 and sys.argv[1] == "main.py":
+        import traceback
+
+        try:
+            import asyncio
+            import main as parser_backend
+            from twisted.internet import reactor
+
+            excel_arg = sys.argv[2] if len(sys.argv) > 2 else "Product_price_list.xlsx"
+            sites_arg = sys.argv[3].split(",") if len(sys.argv) > 3 else []
+
+            future = asyncio.ensure_future(parser_backend.main(excel_arg, sites_arg))
+
+
+            def stop_reactor(fut):
+                try:
+                    # КРИТИЧНО: fut.result() извлекает скрытые ошибки из асинхронного таска
+                    fut.result()
+                except Exception as e:
+                    # Если внутри main() произошла ошибка, записываем её в лог падения
+                    crash_log_path = Path(sys.executable).parent / "backend_error.txt" if getattr(sys, 'frozen',
+                                                                                                  False) else Path(
+                        __file__).parent / "backend_error.txt"
+                    with open(crash_log_path, "w", encoding="utf-8") as f:
+                        traceback.print_exc(file=f)
+                    sys.exit(1)  # Завершаем с кодом 1, чтобы GUI вывел предупреждение
+                finally:
+                    reactor.stop()
+
+
+            future.add_done_callback(stop_reactor)
+            reactor.run()
+
+        except Exception as e:
+            crash_log_path = Path(sys.executable).parent / "backend_error.txt" if getattr(sys, 'frozen',
+                                                                                          False) else Path(
+                __file__).parent / "backend_error.txt"
+            with open(crash_log_path, "w", encoding="utf-8") as f:
+                traceback.print_exc(file=f)
+            sys.exit(1)
+
+    else:
+        app = QApplication(sys.argv)
+        window = MainWindow()
+        window.show()
+        sys.exit(app.exec())
