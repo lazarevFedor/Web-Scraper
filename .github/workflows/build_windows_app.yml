@@ -26,13 +26,13 @@ jobs:
 
     - name: Build EXE with PyInstaller
       run: |
-        pyinstaller --noconsole \
-            --clean \
-            --name="PriceParser" \
-            --collect-all playwright \
-            --collect-all spiders \
-            --hidden-import=pipelines \
-            --hidden-import=cache \
+        pyinstaller --noconsole `
+            --clean `
+            --name="PriceParser" `
+            --collect-all playwright `
+            --collect-all spiders `
+            --hidden-import=pipelines `
+            --hidden-import=cache `
             gui_app.py
 
     - name: Upload Artifact
