@@ -2,12 +2,12 @@ import sys
 import os
 import sqlite3
 from pathlib import Path
-import psutil  # Для управления паузой подпроцесса
+import psutil
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QFileDialog, QCheckBox, QProgressBar,
-    QLabel, QLineEdit, QGroupBox, QTextEdit, QMessageBox
+    QLabel, QLineEdit, QGroupBox, QMessageBox
 )
 from PyQt6.QtCore import QProcess, Qt
 
@@ -16,7 +16,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Панель управления Парсингом Прайсов")
-        self.setMinimumSize(700, 550)
+        self.setMinimumSize(600, 350)  # Уменьшили высоту окна, так как логи убраны
 
         self.process = None
         self.is_paused = False
@@ -64,7 +64,7 @@ class MainWindow(QMainWindow):
         # 3. Индикаторы прогресса
         progress_group = QGroupBox("Прогресс выполнения")
         progress_layout = QVBoxLayout()
-        self.lbl_counter = QLabel("Отработано артикулов: 0 / 0")
+        self.lbl_counter = QLabel("Отработано задач: 0 / 0")
         self.progress_bar = QProgressBar()
         self.progress_bar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_status = QLabel("Статус: Ожидание запуска")
@@ -75,13 +75,7 @@ class MainWindow(QMainWindow):
         progress_group.setLayout(progress_layout)
         main_layout.addWidget(progress_group)
 
-        # 4. Консоль логов
-        self.log_console = QTextEdit()
-        self.log_console.setReadOnly(True)
-        main_layout.addWidget(QLabel("Лог работы парсера:"))
-        main_layout.addWidget(self.log_console)
-
-        # 5. Кнопки управления
+        # 4. Кнопки управления
         btn_layout = QHBoxLayout()
         self.btn_start = QPushButton("🚀 Старт")
         self.btn_pause = QPushButton("⏸️ Пауза")
@@ -118,7 +112,7 @@ class MainWindow(QMainWindow):
                     conn.cursor().execute("DELETE FROM processed")
                     conn.commit()
                     conn.close()
-                    self.log_console.append("🧹 Кэш успешно очищен!")
+                    self.lbl_status.setText("Статус: Кэш успешно очищен!")
                 except Exception as e:
                     QMessageBox.critical(self, "Ошибка", f"Не удалось очистить БД: {e}")
 
@@ -144,54 +138,46 @@ class MainWindow(QMainWindow):
         self.total_articles = 0
         self.is_paused = False
 
-        self.log_console.clear()
         self.progress_bar.setValue(0)
         self.lbl_status.setText("Статус: Запуск подпроцесса...")
 
-        # Настройка кнопок
         self.btn_start.setEnabled(False)
         self.btn_clear_cache.setEnabled(False)
         self.btn_pause.setEnabled(True)
         self.btn_cancel.setEnabled(True)
         self.btn_pause.setText("⏸️ Пауза")
 
-        # Инициализируем QProcess
         self.process = QProcess()
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.handle_output)
         self.process.finished.connect(self.process_finished)
 
-        # Запускаем скрипт main.py, используя текущий интерпретатор Python
         sites_str = ",".join(selected)
         self.process.start(sys.executable, ["main.py", excel_path, sites_str])
 
     def handle_output(self):
-        """Чтение логов из запущенного процесса в реальном времени"""
+        """Фоновое чтение вывода для управления прогресс-баром"""
         data = self.process.readAllStandardOutput().data().decode('utf-8', errors='ignore')
         for line in data.splitlines():
             clean_line = line.strip()
             if not clean_line:
                 continue
 
-            # Выводим лог в текстовое поле
-            self.log_console.append(clean_line)
-
             # Парсинг общего количества артикулов
             if "[TOTAL_ARTICLES]:" in clean_line:
                 try:
                     self.total_articles = int(clean_line.split(":")[-1])
-                    # Общий прогресс = Кол-во артикулов * Кол-во выбранных сайтов
                     self.max_progress = self.total_articles * self.selected_sites_count
                     self.progress_bar.setMaximum(self.max_progress)
                     self.lbl_counter.setText(f"Отработано задач: 0 / {self.max_progress}")
                 except:
                     pass
 
-            # Шаг прогресса Scrapy (из вашего pipelines.py)
+            # Шаг прогресса Scrapy
             elif "[PIPELINE] Marked processed:" in clean_line:
                 self.increment_progress("Scrapy обрабатывает данные...")
 
-            # Шаг прогресса Playwright (из forkshop_parser.py)
+            # Шаг прогресса Playwright
             elif "[FORKSHOP] Обработка" in clean_line or "Результат:" in clean_line:
                 if "Результат:" in clean_line:
                     self.increment_progress("Forkshop: Получена цена")
@@ -204,25 +190,22 @@ class MainWindow(QMainWindow):
             self.lbl_status.setText(f"Статус: {status_text}")
 
     def toggle_pause(self):
-        """Приостановка и продолжение процесса на уровне ОС"""
         if self.process and self.process.state() == QProcess.ProcessState.Running:
             pid = self.process.processId()
             try:
                 os_process = psutil.Process(pid)
                 if not self.is_paused:
-                    os_process.suspend()  # Замораживаем процесс
+                    os_process.suspend()
                     self.is_paused = True
                     self.btn_pause.setText("▶️ Продолжить")
                     self.lbl_status.setText("Статус: На паузе (процесс заморожен)")
-                    self.log_console.append("\n⏸️ Парсинг приостановлен операционной системой.")
                 else:
-                    os_process.resume()  # Размораживаем процесс
+                    os_process.resume()
                     self.is_paused = False
                     self.btn_pause.setText("⏸️ Пауза")
                     self.lbl_status.setText("Статус: Выполнение...")
-                    self.log_console.append("\n▶️ Парсинг возобновлен.")
             except Exception as e:
-                self.log_console.append(f"\n❌ Ошибка управления паузой: {e}")
+                self.lbl_status.setText(f"Статус: Ошибка паузы {e}")
 
     def cancel_scraping(self):
         if self.process and self.process.state() == QProcess.ProcessState.Running:
@@ -231,9 +214,8 @@ class MainWindow(QMainWindow):
                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if reply == QMessageBox.StandardButton.Yes:
                 if self.is_paused:
-                    # Обязательно снимаем с паузы перед уничтожением, иначе процесс останется зомби
                     self.toggle_pause()
-                self.process.kill()  # Жестко убиваем процесс
+                self.process.kill()
                 self.lbl_status.setText("Статус: Принудительно остановлен")
 
     def process_finished(self, exit_code, exit_status):
@@ -245,7 +227,8 @@ class MainWindow(QMainWindow):
 
         if exit_status == QProcess.ExitStatus.NormalExit and exit_code == 0:
             self.lbl_status.setText("Статус: Успешно завершено!")
-            QMessageBox.information(self, "Готово", "Парсинг успешно завершен! Результаты сохранены.")
+            QMessageBox.information(self, "Готово",
+                                    "Парсинг успешно завершен! Результаты сохранены в папку с исходным файлом.")
         else:
             self.lbl_status.setText(f"Статус: Процесс завершился с кодом {exit_code}")
 

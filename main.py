@@ -2,7 +2,9 @@ import asyncio
 import os
 import re
 import random
-import sys  # Добавлен импорт для работы с аргументами GUI
+import sys
+from datetime import datetime  # Добавлено для работы с датой
+from pathlib import Path  # Добавлено для удобной работы с путями
 from twisted.internet import asyncioreactor
 
 # Обязательная установка реактора до импорта Scrapy
@@ -39,7 +41,6 @@ def load_articles(file_path):
 def clean_forkshop_price(text):
     if not text:
         return None
-    # Очищаем от пробелов и валюты
     clean_text = text.replace(" ", "").replace("\xa0", "").replace("р.", "").replace("руб", "")
     matches = re.findall(r'\d+(?:[.,]\d+)?', clean_text)
     if matches:
@@ -51,7 +52,6 @@ def clean_forkshop_price(text):
 
 
 async def handle_robot_page(page):
-    """Проверка и обработка страницы блокировки 'Вы робот'"""
     await page.bring_to_front()
     html_content = await page.content()
 
@@ -75,7 +75,6 @@ async def handle_robot_page(page):
 
 
 async def run_forkshop_playwright(articles_to_parse):
-    """Асинхронный парсер ForkShop через CDP подключение"""
     spider_name = "forkshop"
     forkshop_articles = [a for a in articles_to_parse if not cache.is_processed(spider_name, a)]
 
@@ -116,7 +115,6 @@ async def run_forkshop_playwright(articles_to_parse):
                         await handle_robot_page(page)
                         search_input = page.locator("input#oem").first
 
-                    # === НАДЕЖНАЯ ТРЕХСТУПЕНЧАТАЯ ОЧИСТКА ПОЛЯ ===
                     await search_input.click()
                     await search_input.click(click_count=3)
                     await page.keyboard.press("Backspace")
@@ -125,7 +123,6 @@ async def run_forkshop_playwright(articles_to_parse):
                     await search_input.evaluate(
                         "el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }")
                     await asyncio.sleep(0.3)
-                    # =============================================
 
                     await search_input.press_sequentially(article, delay=random.randint(60, 150))
                     await asyncio.sleep(0.5)
@@ -188,7 +185,6 @@ async def main(excel_file, selected_sites):
         print("[MAIN] Список артикулов пуст или файл не найден!", flush=True)
         return
 
-    # Передаем маркер количества артикулов для корректного расчета прогресс-бара в GUI
     print(f"[TOTAL_ARTICLES]:{len(articles_to_parse)}", flush=True)
 
     configure_logging({"LOG_LEVEL": "INFO"})
@@ -207,7 +203,6 @@ async def main(excel_file, selected_sites):
         "DOWNLOAD_DELAY": 0.3,
     })
 
-    # Карта соответствия системных имен сайтов и классов пауков Scrapy
     scrapy_mapping = {
         "dct-parts.ru": DctPartsSpider,
         "mixtcar.ru": MixtcarSpider,
@@ -215,11 +210,10 @@ async def main(excel_file, selected_sites):
         "gkunservice.ru": GkunserviceSpider
     }
 
-    # Динамически формируем список пауков на основе переданных "галочек" из GUI
     spiders_to_run = [scrapy_mapping[site] for site in selected_sites if site in scrapy_mapping]
 
     if spiders_to_run:
-        print("[MAIN] Запуск асинхронного пула Scrapy для выбранных сайтов...", flush=True)
+        print("[MAIN] Запуск асинхронного пула Scrapy...", flush=True)
         loop = asyncio.get_running_loop()
         deferreds = []
         results_lists = []
@@ -241,15 +235,11 @@ async def main(excel_file, selected_sites):
             for lst in results_lists:
                 all_results.extend(lst)
             print("[MAIN] Асинхронный пул Scrapy завершен.", flush=True)
-    else:
-        print("[MAIN] Нет выбранных Scrapy пауков для запуска.", flush=True)
 
     # --- ФАЗА 2: PLAYWRIGHT (FORKSHOP) ---
     if "forkshop.ru" in selected_sites:
         forkshop_res = await run_forkshop_playwright(articles_to_parse)
         all_results.extend(forkshop_res)
-    else:
-        print("[MAIN] forkshop.ru не выбран в GUI — пропускаем фазу Playwright.", flush=True)
 
     # --- ФАЗА 3: СОХРАНЕНИЕ РЕЗУЛЬТАТОВ ---
     rows = []
@@ -263,7 +253,17 @@ async def main(excel_file, selected_sites):
 
     if rows:
         df_out = pd.DataFrame(rows)
-        out_file = "results.xlsx"
+
+        # Динамическое определение путей на основе требований
+        input_path = Path(excel_file)
+        target_dir = input_path.parent  # Получаем ту же директорию, где лежит исходный файл
+
+        # Формат имени: year_month_date_parsed_prices.xlsx
+        date_prefix = datetime.now().strftime("%Y_%m_%d_%H_%M")
+        out_filename = f"{date_prefix}_parsed_prices.xlsx"
+
+        out_file = target_dir / out_filename
+
         df_out.to_excel(out_file, index=False)
         print(f"\n[MAIN] Все задачи выполнены! Результаты сохранены в {out_file}", flush=True)
     else:
@@ -273,17 +273,13 @@ async def main(excel_file, selected_sites):
 if __name__ == "__main__":
     from twisted.internet import reactor
 
-    # Читаем аргументы командной строки от QProcess.
-    # Если скрипт запущен вручную без параметров — используем дефолтные значения.
     excel_arg = sys.argv[1] if len(sys.argv) > 1 else "Product_price_list.xlsx"
 
     if len(sys.argv) > 2:
         sites_arg = sys.argv[2].split(",")
     else:
-        # Если запускаем руками — парсим всё подряд
         sites_arg = ["dct-parts.ru", "mixtcar.ru", "wilmart-sale.com", "gkunservice.ru", "forkshop.ru"]
 
-    # Передаем распарсенные аргументы в функцию main
     future = asyncio.ensure_future(main(excel_arg, sites_arg))
 
 
