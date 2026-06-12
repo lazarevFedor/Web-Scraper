@@ -208,7 +208,7 @@ def run_forkshop(articles_list, bypass_cache=False):
                                 url = product_url
 
                     if not price:
-                        price = "Не найдено"
+                        price = ""
                         url = ""
 
                     if price.replace('.', '', 1).isdigit():
@@ -226,7 +226,7 @@ def run_forkshop(articles_list, bypass_cache=False):
                 except Exception as e:
                     print(f"   💥 [FORKSHOP] Ошибка при обработке {article}: {e}", flush=True)
                     local_results.append({
-                        "article": article, "site": "forkshop.ru", "price": "Ошибка загрузки", "url": ""
+                        "article": article, "site": "forkshop.ru", "price": "", "url": ""
                     })
 
         except Exception as e:
