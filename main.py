@@ -33,8 +33,10 @@ except ImportError:
     pass
 # =====================================================================
 
-from twisted.internet import asyncioreactor
+if sys.platform == 'win32':
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+from twisted.internet import asyncioreactor
 asyncioreactor.install()
 
 # === БЛОК ИСПРАВЛЕНИЯ СОВМЕСТИМОСТИ SCRAPY И PYINSTALLER ===
