@@ -34,6 +34,8 @@ jobs:
             --collect-all spiders `
             --hidden-import=pipelines `
             --hidden-import=cache `
+            --hidden-import=psutil `
+            --hidden-import=pandas `
             gui_app.py
 
     - name: Upload Artifact

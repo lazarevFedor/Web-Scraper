@@ -74,22 +74,21 @@ def mark_processed(spider: str, article: str, price: str = "", url: str = "", db
     conn.close()
 
 
-def get_cached_result(spider_name: str, article: str, db_path: Optional[str] = None):
-    """Читает данные из той же таблицы processed общего файла parse_cache.db"""
-    path = Path(db_path) if db_path else DB_PATH
-    if not path.exists():
-        return None
-
+def get_cached_result(spider_name, article, db_path: Optional[str] = None):
+    """Возвращает словарь с ценой и URL из базы данных, если они есть"""
+    path = Path(db_path) if db_path else DB_PATH  # Используем правильный кросс-платформенный путь
     conn = sqlite3.connect(path)
     cursor = conn.cursor()
+
     try:
+        # Ваша таблица цен (убедитесь, что она называется именно так)
         cursor.execute(
-            "SELECT price, url FROM processed WHERE spider=? AND article=? LIMIT 1",
+            "SELECT price, url FROM product_prices WHERE spider_name=? AND article=?",
             (spider_name, article)
         )
         row = cursor.fetchone()
     except sqlite3.OperationalError:
-        row = None
+        row = None  # Если таблицы еще нет, просто возвращаем None
     finally:
         conn.close()
 
