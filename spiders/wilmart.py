@@ -43,7 +43,7 @@ class WilmartSpider(scrapy.Spider):
                 url=url,
                 callback=self.parse,
                 meta={"requested_article": orig, "original_article": orig},
-                dont_filter=True
+                dont_filter=True,
             )
 
     def parse(self, response):
@@ -54,17 +54,17 @@ class WilmartSpider(scrapy.Spider):
         )
 
         is_product_page = (
-                '/search/' not in response.url or
-                response.css('.prices_block').get() or
-                response.css('.wrap_buy').get() or
-                response.css('div[data-tabs="accordion-wrapper"]').get()
+            "/search/" not in response.url
+            or response.css(".prices_block").get()
+            or response.css(".wrap_buy").get()
+            or response.css('div[data-tabs="accordion-wrapper"]').get()
         )
 
         if is_product_page:
             yield from self.parse_product(response)
             return
 
-        product_links = response.css('.search_list .item .name a::attr(href)').getall()
+        product_links = response.css(".search_list .item .name a::attr(href)").getall()
         product_links = list(set(product_links))
 
         if product_links:
@@ -74,9 +74,11 @@ class WilmartSpider(scrapy.Spider):
                     callback=self.parse_product,
                     meta={
                         "requested_article": requested_article,
-                        "original_article": response.meta.get("original_article", requested_article),
+                        "original_article": response.meta.get(
+                            "original_article", requested_article
+                        ),
                     },
-                    dont_filter=True
+                    dont_filter=True,
                 )
         else:
             yield {
@@ -95,21 +97,23 @@ class WilmartSpider(scrapy.Spider):
         found_skus = []
         rows = response.css('div[data-tabs="accordion-wrapper"] table tr')
         if not rows:
-            rows = response.xpath('//table//tr')
+            rows = response.xpath("//table//tr")
 
         for row in rows:
-            prop_name = row.xpath('./td[1]//text()').get(default="").strip().lower()
-            prop_value = row.xpath('./td[2]//text()').get(default="").strip()
+            prop_name = row.xpath("./td[1]//text()").get(default="").strip().lower()
+            prop_value = row.xpath("./td[2]//text()").get(default="").strip()
 
             if "артикул" in prop_name and prop_value:
                 found_skus.append(prop_value)
 
-        is_match = any(self.match_articles(requested_article, sku) for sku in found_skus)
+        is_match = any(
+            self.match_articles(requested_article, sku) for sku in found_skus
+        )
 
         if is_match:
             final_price = ""
             meta_price = response.css('meta[itemprop="price"]::attr(content)').get()
-            price_value_text = response.css('.price_value::text').get()
+            price_value_text = response.css(".price_value::text").get()
 
             if meta_price:
                 try:
@@ -117,19 +121,25 @@ class WilmartSpider(scrapy.Spider):
                 except ValueError:
                     final_price = meta_price
             elif price_value_text:
-                price_raw = "".join(response.css('.price_value ::text').getall()).strip()
-                clean_price_str = re.sub(r'\s+', '', price_raw)
-                price_match = re.search(r'[\d.,]+', clean_price_str)
+                price_raw = "".join(
+                    response.css(".price_value ::text").getall()
+                ).strip()
+                clean_price_str = re.sub(r"\s+", "", price_raw)
+                price_match = re.search(r"[\d.,]+", clean_price_str)
                 if price_match:
                     try:
                         final_price = float(price_match.group(0).replace(",", "."))
                     except ValueError:
                         final_price = price_raw
             else:
-                price_raw = "".join(response.css('.wrap_price .price *::text, .prices_block *::text').getall()).strip()
+                price_raw = "".join(
+                    response.css(
+                        ".wrap_price .price *::text, .prices_block *::text"
+                    ).getall()
+                ).strip()
                 if price_raw:
-                    clean_price_str = re.sub(r'\s+', '', price_raw)
-                    price_match = re.search(r'[\d.,]+', clean_price_str)
+                    clean_price_str = re.sub(r"\s+", "", price_raw)
+                    price_match = re.search(r"[\d.,]+", clean_price_str)
                     if price_match:
                         try:
                             final_price = float(price_match.group(0).replace(",", "."))
@@ -153,19 +163,23 @@ class WilmartSpider(scrapy.Spider):
         if not found_sku_text or not requested:
             return False
 
-        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip('0')
+        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip(
+            "0"
+        )
         if not req_clean:
             return False
 
-        sku_text_clean = re.sub(r'(?i)артикул\s*(товара|аналогов)?\s*:\s*', '', str(found_sku_text).lower()).strip()
-        tokens = re.split(r'[;,\n\r\s\-]+', sku_text_clean)
+        sku_text_clean = re.sub(
+            r"(?i)артикул\s*(товара|аналогов)?\s*:\s*", "", str(found_sku_text).lower()
+        ).strip()
+        tokens = re.split(r"[;,\n\r\s\-]+", sku_text_clean)
 
         for token in tokens:
-            token_clean = "".join(c for c in token if c.isalnum()).lstrip('0')
+            token_clean = "".join(c for c in token if c.isalnum()).lstrip("0")
             if token_clean == req_clean:
                 return True
 
-        full_clean = "".join(c for c in sku_text_clean if c.isalnum()).lstrip('0')
+        full_clean = "".join(c for c in sku_text_clean if c.isalnum()).lstrip("0")
         if full_clean == req_clean:
             return True
 

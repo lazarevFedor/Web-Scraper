@@ -33,33 +33,38 @@ class GkunserviceSpider(scrapy.Spider):
                 url=url,
                 callback=self.parse,
                 meta={"requested_article": orig, "original_article": orig},
-                dont_filter=True
+                dont_filter=True,
             )
 
     def parse(self, response):
-        # Берём артикул из meta, затем из original_article, иначе пытаемся найти артикул в URL
         requested_article = (
             response.meta.get("requested_article")
             or response.meta.get("original_article")
             or next((a for a in self.articles if str(a) in response.url), "Unknown")
         )
 
-        items = response.css('.product-item__inner')
+        items = response.css(".product-item__inner")
 
         for item in items:
-            article_raw = " ".join(item.css('.product-article *::text, .product-article::text').getall())
+            article_raw = " ".join(
+                item.css(".product-article *::text, .product-article::text").getall()
+            )
 
             if self.match_articles(requested_article, article_raw):
-                price_raw = "".join(item.css('.price-current strong::text').getall()).strip()
+                price_raw = "".join(
+                    item.css(".price-current strong::text").getall()
+                ).strip()
 
                 if not price_raw:
-                    price_raw = "".join(item.css('.price-current *::text').getall()).strip()
+                    price_raw = "".join(
+                        item.css(".price-current *::text").getall()
+                    ).strip()
 
                 if "запрос" in price_raw.lower():
                     final_price = ""
                 else:
-                    clean_price_str = re.sub(r'\s+', '', price_raw.replace('\xa0', ''))
-                    price_match = re.search(r'[\d.,]+', clean_price_str)
+                    clean_price_str = re.sub(r"\s+", "", price_raw.replace("\xa0", ""))
+                    price_match = re.search(r"[\d.,]+", clean_price_str)
 
                     final_price = ""
                     if price_match:
@@ -69,7 +74,8 @@ class GkunserviceSpider(scrapy.Spider):
                             final_price = ""
 
                 yield {
-                    "article": response.meta.get("requested_article") or response.meta.get("original_article", requested_article),
+                    "article": response.meta.get("requested_article")
+                    or response.meta.get("original_article", requested_article),
                     "site": "gkunservice.ru",
                     "price": final_price,
                     "url": response.url,
@@ -87,19 +93,21 @@ class GkunserviceSpider(scrapy.Spider):
         if not found_text or not requested:
             return False
 
-        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip('0')
+        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip(
+            "0"
+        )
         if not req_clean:
             return False
 
-        found_clean = re.sub(r'(?i)артикул\s*:\s*', '', str(found_text).lower()).strip()
-        tokens = re.split(r'[;,\n\r\s\-\"]+', found_clean)
+        found_clean = re.sub(r"(?i)артикул\s*:\s*", "", str(found_text).lower()).strip()
+        tokens = re.split(r"[;,\n\r\s\-\"]+", found_clean)
 
         for token in tokens:
-            token_clean = "".join(c for c in token if c.isalnum()).lstrip('0')
+            token_clean = "".join(c for c in token if c.isalnum()).lstrip("0")
             if token_clean == req_clean:
                 return True
 
-        full_clean = "".join(c for c in found_clean if c.isalnum()).lstrip('0')
+        full_clean = "".join(c for c in found_clean if c.isalnum()).lstrip("0")
         if full_clean == req_clean:
             return True
 

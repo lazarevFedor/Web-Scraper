@@ -33,7 +33,9 @@ class DctPartsSpider(scrapy.Spider):
             )
 
     def _requested_article_from_response(self, response):
-        return response.meta.get("requested_article") or response.meta.get("original_article", "Unknown")
+        return response.meta.get("requested_article") or response.meta.get(
+            "original_article", "Unknown"
+        )
 
     @staticmethod
     def _normalize_price(found_price):
@@ -101,10 +103,9 @@ class DctPartsSpider(scrapy.Spider):
                     clean_req = "".join(filter(str.isdigit, str(requested_article)))
 
                     if clean_req in clean_sku:
-                        found_price = (
-                            row.css("[data-wcpt-price]::attr(data-wcpt-price)").get()
-                            or row.attrib.get("data-wcpt-price")
-                        )
+                        found_price = row.css(
+                            "[data-wcpt-price]::attr(data-wcpt-price)"
+                        ).get() or row.attrib.get("data-wcpt-price")
 
                         if not found_price:
                             found_price = row.css(
