@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    import scrapy.core.downloader.handlers.http
+    import scrapy.core.downloader.handlers.http11.HTTP11DownloadHandler
     import scrapy.core.downloader.handlers.http11
     import scrapy.core.downloader.handlers.https
     import scrapy.core.scheduler
@@ -49,6 +49,7 @@ import pipelines  # noqa: F401
 from scrapy.crawler import CrawlerRunner
 from scrapy.utils.log import configure_logging
 from playwright.async_api import async_playwright
+import tempfile  # noqa: F401
 
 from spiders.dct_parts import DctPartsSpider
 from spiders.mixtcar import MixtcarSpider
@@ -105,11 +106,12 @@ async def ensure_chrome_debugging():
         "--remote-debugging-port=9222",
         "--no-first-run",
         "--no-default-browser-check",
+        f"--user-data-dir={os.path.join(tempfile.gettempdir(), 'chrome_dev_profile')}"
     ]
     try:
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"[CHROME] Успешно запущен: {chrome_path}", flush=True)
-        await asyncio.sleep(2)  # Даем время Chrome инициализировать порт
+        await asyncio.sleep(2)
         return True
     except Exception as e:
         print(f"[ERROR] Ошибка при автоматическом запуске Chrome: {e}", flush=True)
@@ -157,7 +159,7 @@ async def handle_robot_page(page):
     html_content = await page.content()
 
     if "нам кажется, что вы робот" in html_content or "captcha" in page.url:
-        print("\n🚨 [FORKSHOP] Обнаружена заглушка защиты от роботов!", flush=True)
+        print("\n[FORKSHOP] Обнаружена заглушка защиты от роботов!", flush=True)
         continue_button = (
             page.locator("button, input[type='submit'], .btn")
             .filter(has_text="Продолжить")
@@ -171,7 +173,7 @@ async def handle_robot_page(page):
 
         if "нам кажется, что вы робот" in await page.content() or "captcha" in page.url:
             print(
-                "🚨 Пожалуйста, решите капчу вручную в открывшемся браузере Chrome.",
+                "Пожалуйста, решите капчу вручную в открывшемся браузере Chrome.",
                 flush=True,
             )
             while (
@@ -188,18 +190,17 @@ async def run_forkshop_playwright(articles_to_parse):
     forkshop_articles = []
     results = []
 
+    cached_data = cache.get_cached_results_bulk(spider_name, articles_to_parse)
+
     for a in articles_to_parse:
-        if cache.is_processed(spider_name, a):
-            cached = cache.get_cached_result(spider_name, a)
-            if cached:
-                results.append(
-                    {
-                        "article": a,
-                        "site": "forkshop.ru",
-                        "price": cached.get("price"),
-                        "url": cached.get("url"),
-                    }
-                )
+        if a in cached_data:
+            for item in cached_data[a]:
+                results.append({
+                    "article": a,
+                    "site": "forkshop.ru",
+                    "price": item["price"],
+                    "url": item["url"],
+                })
         else:
             forkshop_articles.append(a)
 
@@ -219,7 +220,7 @@ async def run_forkshop_playwright(articles_to_parse):
 
     async with async_playwright() as p:
         try:
-            browser = await p.chromium.connect_over_cdp("http://localhost:9222")
+            browser = await p.chromium.connect_over_cdp("http://127.0.0.1:9222")
             context = browser.contexts[0]
             page = context.pages[0] if context.pages else await context.new_page()
 
@@ -242,12 +243,12 @@ async def run_forkshop_playwright(articles_to_parse):
                     try:
                         await page.wait_for_selector("input#oem", timeout=5000)
                         search_input = page.locator("input#oem").first
-                    except:
+                    except: # noqa:
                         search_input = None
 
                     if not search_input:
                         print(
-                            f"⚠️ [FORKSHOP] Строка 'input#oem' не найдена. Пробуем перезагрузить главную...",
+                            "[FORKSHOP] Строка 'input#oem' не найдена. Пробуем перезагрузить главную...",
                             flush=True,
                         )
                         await page.goto(
@@ -305,7 +306,7 @@ async def run_forkshop_playwright(articles_to_parse):
                         url = ""
 
                     print(
-                        f"   Результат: {price} {'' if 'Найдено' in str(price) else 'руб.'}",
+                        f"Результат: {price} {'' if 'Найдено' in str(price) else 'руб.'}",
                         flush=True,
                     )
 
@@ -324,7 +325,7 @@ async def run_forkshop_playwright(articles_to_parse):
 
                 except Exception as item_err:
                     print(
-                        f"   💥 [FORKSHOP] Ошибка обработки артикула {article}: {item_err}",
+                        f"[FORKSHOP] Ошибка обработки артикула {article}: {item_err}",
                         flush=True,
                     )
                     results.append(
@@ -337,7 +338,7 @@ async def run_forkshop_playwright(articles_to_parse):
                     )
 
         except Exception as e:
-            print(f"❌ [FORKSHOP] Критическая ошибка CDP-сессии: {e}", flush=True)
+            print(f"[FORKSHOP] Критическая ошибка CDP-сессии: {e}", flush=True)
 
     return results
 
@@ -365,8 +366,8 @@ async def main(excel_file, selected_sites):
             ),
             "ROBOTSTXT_OBEY": False,
             "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
-            "CONCURRENT_REQUESTS": 8,
-            "DOWNLOAD_DELAY": 0.3,
+            "CONCURRENT_REQUESTS": 32,
+            "DOWNLOAD_DELAY": 0.1,
         }
     )
 
@@ -392,18 +393,17 @@ async def main(excel_file, selected_sites):
             spider_name = getattr(spider_cls, "name", spider_cls.__name__)
 
             spider_articles = []
+            cached_data = cache.get_cached_results_bulk(spider_name, articles_to_parse)
+
             for a in articles_to_parse:
-                if cache.is_processed(spider_name, a):
-                    cached = cache.get_cached_result(spider_name, a)
-                    if cached:
-                        all_results.append(
-                            {
-                                "article": a,
-                                "site": spider_name,
-                                "price": cached.get("price"),
-                                "url": cached.get("url"),
-                            }
-                        )
+                if a in cached_data:
+                    for item in cached_data[a]:
+                        all_results.append({
+                            "article": a,
+                            "site": spider_name,
+                            "price": item["price"],
+                            "url": item["url"],
+                        })
                 else:
                     spider_articles.append(a)
 

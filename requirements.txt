@@ -2,13 +2,17 @@ altgraph==0.17.5
 appnope==0.1.4
 asttokens==3.0.1
 attrs==26.1.0
+autobahn==25.12.2
 Automat==25.4.16
 backcall==0.2.0
 beautifulsoup4==4.15.0
+black==26.5.1
 bleach==6.4.0
+cbor2==6.1.2
 certifi==2026.5.20
 cffi==2.0.0
 charset-normalizer==3.4.7
+click==8.4.1
 constantly==23.10.4
 cryptography==48.0.0
 cssselect==1.4.0
@@ -41,6 +45,8 @@ MarkupSafe==3.0.3
 matplotlib-inline==0.2.2
 mccabe==0.7.0
 mistune==3.2.1
+msgpack==1.2.0
+mypy_extensions==1.1.0
 nbclient==0.11.0
 nbconvert==7.17.1
 nbformat==5.10.4
@@ -52,6 +58,7 @@ pandas-stubs==3.0.3.260530
 pandocfilters==1.5.1
 parsel==1.11.0
 parso==0.8.7
+pathspec==1.1.1
 pexpect==4.9.0
 pickleshare==0.7.5
 pipreqs==0.5.0
@@ -62,6 +69,7 @@ Protego==0.6.0
 psutil==7.2.2
 ptyprocess==0.7.0
 pure_eval==0.2.3
+py-ubjson==0.16.1
 pycodestyle==2.14.0
 pycparser==3.0
 PyDispatcher==2.0.7
@@ -75,6 +83,7 @@ PyQt6==6.11.0
 PyQt6-Qt6==6.11.1
 PyQt6_sip==13.11.1
 python-dateutil==2.9.0.post0
+pytokens==0.4.1
 pyzmq==27.1.0
 queuelib==1.9.0
 referencing==0.37.0
@@ -92,7 +101,10 @@ tinycss2==1.5.1
 tldextract==5.3.1
 tornado==6.5.7
 traitlets==5.15.1
+Twisted==26.4.0
+txaio==25.12.2
 typing_extensions==4.15.0
+ujson==5.12.1
 urllib3==2.7.0
 w3lib==2.4.1
 wcwidth==0.8.1

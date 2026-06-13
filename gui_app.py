@@ -171,9 +171,8 @@ class MainWindow(QMainWindow):
         self.btn_clear_cache.setEnabled(False)
         self.btn_pause.setEnabled(True)
         self.btn_cancel.setEnabled(True)
-        self.btn_pause.setText("⏸️ Пауза")
+        self.btn_pause.setText("Пауза")
 
-        # Очищаем или создаем пустой файл сессионного лога перед запуском
         log_path = (
             Path(sys.executable).parent / "session_log.txt"
             if getattr(sys, "frozen", False)
@@ -182,7 +181,7 @@ class MainWindow(QMainWindow):
         try:
             with open(log_path, "w", encoding="utf-8") as f:
                 f.write(f"Start parsing session: {datetime.now()}\n")
-        except:
+        except: # noqa:
             pass
 
         self.process = QProcess()
@@ -205,7 +204,7 @@ class MainWindow(QMainWindow):
         try:
             with open(log_path, "a", encoding="utf-8") as f:
                 f.write(data)
-        except:
+        except: # noqa:
             pass
 
         for line in data.splitlines():
@@ -221,7 +220,7 @@ class MainWindow(QMainWindow):
                     self.lbl_counter.setText(
                         f"Отработано задач: 0 / {self.max_progress}"
                     )
-                except:
+                except: # noqa:
                     pass
 
             elif "[PIPELINE] Marked processed:" in clean_line:
@@ -254,7 +253,7 @@ class MainWindow(QMainWindow):
                 else:
                     os_process.resume()
                     self.is_paused = False
-                    self.btn_pause.setText("⏸️ Пауза")
+                    self.btn_pause.setText("Пауза")
                     self.lbl_status.setText("Статус: Выполнение...")
             except psutil.AccessDenied:
                 QMessageBox.warning(
@@ -282,7 +281,7 @@ class MainWindow(QMainWindow):
         self.btn_clear_cache.setEnabled(True)
         self.btn_pause.setEnabled(False)
         self.btn_cancel.setEnabled(False)
-        self.btn_pause.setText("⏸️ Пауза")
+        self.btn_pause.setText("Пауза")
 
         if exit_status == QProcess.ExitStatus.NormalExit and exit_code == 0:
             self.lbl_status.setText("Статус: Завершено!")
@@ -317,7 +316,7 @@ if __name__ == "__main__":
             def stop_reactor(fut):
                 try:
                     fut.result()
-                except Exception as e:
+                except Exception: # noqa:
                     crash_log_path = (
                         Path(sys.executable).parent / "backend_error.txt"
                         if getattr(sys, "frozen", False)
@@ -332,7 +331,7 @@ if __name__ == "__main__":
             future.add_done_callback(stop_reactor)
             reactor.run()
 
-        except Exception as e:
+        except Exception as e: # noqa:
             crash_log_path = (
                 Path(sys.executable).parent / "backend_error.txt"
                 if getattr(sys, "frozen", False)

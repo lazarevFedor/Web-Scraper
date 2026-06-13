@@ -8,7 +8,7 @@ import cache
 def extract_actual_price(page):
     try:
         page.wait_for_selector(".b-nep-mstd-price, .sale-price-content", timeout=5000)
-    except:
+    except:  # noqa:
         return None
 
     sale_locator = page.locator(".sale-price-content")
@@ -49,7 +49,7 @@ def handle_robot_page(page):
 
     if is_robot_page:
         print(
-            "\n🚨 [FORKSHOP] Обнаружена заглушка защиты от роботов или проверка браузера!",
+            "\n[FORKSHOP] Обнаружена заглушка защиты от роботов или проверка браузера!",
             flush=True,
         )
 
@@ -66,20 +66,20 @@ def handle_robot_page(page):
                 page.wait_for_load_state("domcontentloaded", timeout=5000)
                 page.wait_for_timeout(2000)
             except Exception as click_err:
-                print(f"⚠️ Не удалось автоматически кликнуть: {click_err}", flush=True)
+                print(f"Не удалось автоматически кликнуть: {click_err}", flush=True)
 
         if (
             "нам кажется, что вы робот" in page.content()
             or "captcha" in page.url
             or "just a moment" in page.title().lower()
         ):
-            print("🚨 Требуется ручное участие в Chrome!", flush=True)
+            print("Требуется ручное участие в Chrome!", flush=True)
             print(
-                f"👉 Сейчас открыт URL: {page.url} (Заголовок: '{page.title()}')",
+                f"Сейчас открыт URL: {page.url} (Заголовок: '{page.title()}')",
                 flush=True,
             )
             print(
-                "👉 Пожалуйста, пройдите проверку руками в окне Chrome, чтобы открылся сам сайт.",
+                "Пожалуйста, пройдите проверку руками в окне Chrome, чтобы открылся сам сайт.",
                 flush=True,
             )
             input("Как только сайт загрузится, вернитесь в консоль и нажмите ENTER...")
@@ -90,7 +90,7 @@ def run_forkshop(articles_list, bypass_cache=False):
 
     if bypass_cache:
         articles_to_parse = articles_list
-        print(f"[FORKSHOP] Режим полного парсинга. Кэш отключен.", flush=True)
+        print("[FORKSHOP] Режим полного парсинга. Кэш отключен.", flush=True)
     else:
         articles_to_parse = [
             a for a in articles_list if not cache.is_processed(spider_name, a)
@@ -154,14 +154,14 @@ def run_forkshop(articles_list, bypass_cache=False):
 
                     if not search_input:
                         print(
-                            f"⚠️ [FORKSHOP] Не вижу поисковую строку на {page.url}. Запуск сканера элементов...",
+                            f"[FORKSHOP] Не вижу поисковую строку на {page.url}. Запуск сканера элементов...",
                             flush=True,
                         )
-                        print(f"   [ТЕКУЩИЙ ЗАГОЛОВОК]: {page.title()}", flush=True)
+                        print(f"[ТЕКУЩИЙ ЗАГОЛОВОК]: {page.title()}", flush=True)
 
                         all_inputs = page.locator("input")
                         count = all_inputs.count()
-                        print(f"   [ВСЕГО INPUT-ПОЛЕЙ НАЙДЕНО]: {count}", flush=True)
+                        print(f"[ВСЕГО INPUT-ПОЛЕЙ НАЙДЕНО]: {count}", flush=True)
 
                         for i in range(count):
                             inp = all_inputs.nth(i)
@@ -172,7 +172,7 @@ def run_forkshop(articles_list, bypass_cache=False):
                                 pl = inp.get_attribute("placeholder") or ""
                                 cl = inp.get_attribute("class") or ""
                                 print(
-                                    f"     -> Поле #{i}: name='{n}', id='{_id}', placeholder='{pl}', class='{cl}'",
+                                    f"     -> Поле #{i}: name='{n}', id='{_id}', placeholder='{pl}', class='{cl}'",  # noqa: E501
                                     flush=True,
                                 )
 
@@ -192,7 +192,7 @@ def run_forkshop(articles_list, bypass_cache=False):
 
                     if not search_input:
                         print(
-                            f"💥 [FORKSHOP] Ошибка: Поисковая строка не найдена. Пропускаем артикул {article}",
+                            f"[FORKSHOP] Ошибка: Поисковая строка не найдена. Пропускаем артикул {article}",
                             flush=True,
                         )
                         local_results.append(
@@ -253,9 +253,9 @@ def run_forkshop(articles_list, bypass_cache=False):
                         url = ""
 
                     if price.replace(".", "", 1).isdigit():
-                        print(f"   Результат: {price} руб.", flush=True)
+                        print(f"Результат: {price} руб.", flush=True)
                     else:
-                        print(f"   Результат: {price}", flush=True)
+                        print(f"Результат: {price}", flush=True)
 
                     local_results.append(
                         {
@@ -271,7 +271,7 @@ def run_forkshop(articles_list, bypass_cache=False):
 
                 except Exception as e:
                     print(
-                        f"   💥 [FORKSHOP] Ошибка при обработке {article}: {e}",
+                        f"[FORKSHOP] Ошибка при обработке {article}: {e}",
                         flush=True,
                     )
                     local_results.append(

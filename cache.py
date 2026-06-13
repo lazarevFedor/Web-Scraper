@@ -24,7 +24,7 @@ def init_db(db_path: Optional[str] = None) -> None:
             price        TEXT,
             url          TEXT,
             processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (spider, article)
+            PRIMARY KEY (spider, article, url)
         )
         """
     )
@@ -77,11 +77,12 @@ def get_cached_result(spider_name, article, db_path: Optional[str] = None):
 
     try:
         cursor.execute(
-            "SELECT price, url FROM product_prices WHERE spider_name=? AND article=?",
+            "SELECT price, url FROM processed WHERE spider=? AND article=?",
             (spider_name, article)
         )
         row = cursor.fetchone()
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as e:
+        print(f"[CACHE READ ERROR] Ошибка чтения БД: {e}", flush=True)
         row = None
     finally:
         conn.close()
@@ -89,3 +90,38 @@ def get_cached_result(spider_name, article, db_path: Optional[str] = None):
     if row:
         return {"price": row[0], "url": row[1]}
     return None
+
+
+def get_cached_results_bulk(spider_name, articles, db_path: Optional[str] = None):
+    if not articles:
+        return {}
+
+    path = Path(db_path) if db_path else DB_PATH
+    conn = sqlite3.connect(path)
+    cursor = conn.cursor()
+
+    result = {}
+    chunk_size = 900
+
+    try:
+        for i in range(0, len(articles), chunk_size):
+            chunk = articles[i:i + chunk_size]
+
+            placeholders = ','.join(['?'] * len(chunk))
+            query = (f"SELECT article, price, url "
+                     f"FROM processed WHERE spider=? AND article IN ({placeholders})")
+
+            cursor.execute(query, [spider_name] + chunk)
+
+            for row in cursor.fetchall():
+                article, price, url = row
+                if article not in result:
+                    result[article] = []
+                result[article].append({"price": price, "url": url})
+
+    except sqlite3.OperationalError as e:
+        print(f"[CACHE READ ERROR] Ошибка массового чтения: {e}", flush=True)
+    finally:
+        conn.close()
+
+    return result
