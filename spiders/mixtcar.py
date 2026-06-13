@@ -5,9 +5,7 @@ import re
 class MixtcarSpider(scrapy.Spider):
     name = "mixtcar"
 
-    def __init__(
-            self, articles=None, results=None, results_sink=None, *args, **kwargs
-    ):
+    def __init__(self, articles=None, results=None, results_sink=None, *args, **kwargs):
         super(MixtcarSpider, self).__init__(*args, **kwargs)
         self.articles = articles or []
 
@@ -35,18 +33,20 @@ class MixtcarSpider(scrapy.Spider):
                 url=url,
                 callback=self.parse,
                 meta={"requested_article": orig, "original_article": orig},
-                dont_filter=True
+                dont_filter=True,
             )
 
     def parse(self, response):
-        # Берём артикул из meta, затем из original_article, иначе пытаемся найти артикул в URL
         requested_article = (
             response.meta.get("requested_article")
             or response.meta.get("original_article")
             or next((a for a in self.articles if str(a) in response.url), "Unknown")
         )
 
-        if response.css(".card-b__price").get() or response.css(".card-b__article").get():
+        if (
+            response.css(".card-b__price").get()
+            or response.css(".card-b__article").get()
+        ):
             yield from self.parse_product(response)
             return
 
@@ -64,7 +64,9 @@ class MixtcarSpider(scrapy.Spider):
                     callback=self.parse_product,
                     meta={
                         "requested_article": requested_article,
-                        "original_article": response.meta.get("original_article", requested_article),
+                        "original_article": response.meta.get(
+                            "original_article", requested_article
+                        ),
                     },
                     dont_filter=True,
                 )
@@ -119,7 +121,9 @@ class MixtcarSpider(scrapy.Spider):
         if not found_sku_text or not requested:
             return False
 
-        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip('0')
+        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip(
+            "0"
+        )
         if not req_clean:
             return False
 
@@ -131,11 +135,11 @@ class MixtcarSpider(scrapy.Spider):
         tokens = re.split(r"[;,\n\r\s\-]+", sku_text_clean)
 
         for token in tokens:
-            token_clean = "".join(c for c in token if c.isalnum()).lstrip('0')
+            token_clean = "".join(c for c in token if c.isalnum()).lstrip("0")
             if token_clean == req_clean:
                 return True
 
-        full_clean = "".join(c for c in sku_text_clean if c.isalnum()).lstrip('0')
+        full_clean = "".join(c for c in sku_text_clean if c.isalnum()).lstrip("0")
         if full_clean == req_clean:
             return True
 

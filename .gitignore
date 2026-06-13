@@ -5,4 +5,6 @@ venv/
 parse_cache.db
 dist/
 build/
-PriceParser.spec
+*.spec
+session_log.txt
+backend_errors.txt
