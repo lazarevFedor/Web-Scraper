@@ -5,4 +5,4 @@
 ## Latest Release
 
 - **Version 1.0** - Первая версия приложения с базовой функциональностью.
-    Ссылка для скачивания: 
+    Ссылка для скачивания: https://github.com/lazarevFedor/Web-Scraper/actions/runs/27468027753/artifacts/7611169613
