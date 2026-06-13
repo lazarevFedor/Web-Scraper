@@ -29,7 +29,7 @@ jobs:
         pyinstaller --noconsole `
             --onefile `
             --clean `
-            --name="PriceParser" `
+            --name="WebScraper" `
             --collect-all playwright `
             --collect-all spiders `
             --hidden-import=pipelines `
