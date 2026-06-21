@@ -3,6 +3,7 @@
 build:
 	pip install -r requirements.txt
 	pyinstaller --noconsole \
+			--noconfirm \
             --onefile \
             --clean \
             --name="WebScraper" \
