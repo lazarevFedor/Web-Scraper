@@ -54,7 +54,6 @@ import tempfile  # noqa: F401
 from spiders.dct_parts import DctPartsSpider
 from spiders.mixtcar import MixtcarSpider
 from spiders.wilmart import WilmartSpider
-from spiders.gkunservice import GkunserviceSpider
 
 
 def is_chrome_port_open(port=9222):
@@ -375,7 +374,6 @@ async def main(excel_file, selected_sites):
         "dct-parts.ru": DctPartsSpider,
         "mixtcar.ru": MixtcarSpider,
         "wilmart-sale.com": WilmartSpider,
-        "gkunservice.ru": GkunserviceSpider,
     }
 
     spiders_to_run = [

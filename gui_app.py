@@ -61,13 +61,11 @@ class MainWindow(QMainWindow):
         self.chk_dct = QCheckBox("dct-parts.ru", checked=True)
         self.chk_mixtcar = QCheckBox("mixtcar.ru", checked=True)
         self.chk_wilmart = QCheckBox("wilmart-sale.com", checked=True)
-        self.chk_gkun = QCheckBox("gkunservice.ru", checked=True)
         self.chk_forkshop = QCheckBox("forkshop.ru", checked=True)
 
         sites_layout.addWidget(self.chk_dct, 0, 0)
         sites_layout.addWidget(self.chk_mixtcar, 0, 1)
         sites_layout.addWidget(self.chk_wilmart, 1, 0)
-        sites_layout.addWidget(self.chk_gkun, 1, 1)
         sites_layout.addWidget(self.chk_forkshop, 2, 0, 1, 2)
         sites_group.setLayout(sites_layout)
         main_layout.addWidget(sites_group)
@@ -150,8 +148,6 @@ class MainWindow(QMainWindow):
             selected.append("mixtcar.ru")
         if self.chk_wilmart.isChecked():
             selected.append("wilmart-sale.com")
-        if self.chk_gkun.isChecked():
-            selected.append("gkunservice.ru")
         if self.chk_forkshop.isChecked():
             selected.append("forkshop.ru")
 
@@ -248,7 +244,7 @@ class MainWindow(QMainWindow):
                 if not self.is_paused:
                     os_process.suspend()
                     self.is_paused = True
-                    self.btn_pause.setText("Continuum")
+                    self.btn_pause.setText("Продолжить")
                     self.lbl_status.setText("Статус: На паузе")
                 else:
                     os_process.resume()

@@ -109,5 +109,6 @@ urllib3==2.7.0
 w3lib==2.4.1
 wcwidth==0.8.1
 webencodings==0.5.1
+xlrd==2.0.2
 yarg==0.1.9
 zope.interface==8.5
