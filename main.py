@@ -31,7 +31,6 @@ try:
 except ImportError:
     pass
 
-
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -105,7 +104,7 @@ async def ensure_chrome_debugging():
         "--remote-debugging-port=9222",
         "--no-first-run",
         "--no-default-browser-check",
-        f"--user-data-dir={os.path.join(tempfile.gettempdir(), 'chrome_dev_profile')}"
+        f"--user-data-dir={os.path.join(tempfile.gettempdir(), 'chrome_dev_profile')}",
     ]
     try:
         subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -117,25 +116,58 @@ async def ensure_chrome_debugging():
         return False
 
 
-def load_articles(file_path):
+def col2num(col_str):
+    if col_str.isdigit():
+        return int(col_str) - 1
+    else:
+        col_str = col_str.upper()
+        expn = 0
+        col_num = 0
+        for char in reversed(col_str):
+            col_num += (ord(char) - ord("A") + 1) * (26**expn)
+            expn += 1
+        return col_num - 1
+
+
+def load_articles(file_path, art_col_str="A", price_col_str="NONE", start_row=2):
     if not os.path.exists(file_path):
         print(f"[ERROR] Файл {file_path} not found!")
-        return []
+        return [], pd.DataFrame()
+
+    header_idx = start_row - 2 if start_row > 1 else None
+
     try:
-        df = pd.read_excel(file_path, dtype={"Артикул": str})
-    except Exception:
-        df = pd.read_excel(
-            file_path,
-            converters={
-                "Артикул": lambda x: str(x).strip() if not pd.isna(x) else None
-            },
-        )
+        df = pd.read_excel(file_path, header=header_idx, dtype=str)
+    except Exception as e:
+        print(f"[ERROR] Ошибка чтения Excel: {e}")
+        return [], pd.DataFrame()
+
+    art_idx = col2num(art_col_str)
+
+    if art_idx >= len(df.columns):
+        print(f"[ERROR] Колонка артикулов ({art_col_str}) отсутствует в таблице!")
+        return [], pd.DataFrame()
+
+    rename_map = {df.columns[art_idx]: "Артикул"}
+
+    if price_col_str and price_col_str.upper() != "NONE":
+        price_idx = col2num(price_col_str)
+        if price_idx < len(df.columns):
+            rename_map[df.columns[price_idx]] = "Цена"
+
+    df = df.rename(columns=rename_map)
 
     if "Артикул" not in df.columns:
-        print(f"[ERROR] Колонка 'Артикул' не найдена в {file_path}!")
-        return []
+        print("[ERROR] Колонка 'Артикул' не смогла быть идентифицирована!")
+        return [], pd.DataFrame()
 
-    return df["Артикул"].dropna().astype(str).str.strip().tolist()
+    df["Артикул"] = df["Артикул"].astype(str).str.strip()
+
+    df = df[df["Артикул"].notna()]
+    df = df[~df["Артикул"].isin(["nan", "None", "", "<NA>", "NaN"])]
+
+    articles = df["Артикул"].unique().tolist()
+    return articles, df
 
 
 def clean_forkshop_price(text):
@@ -194,12 +226,14 @@ async def run_forkshop_playwright(articles_to_parse):
     for a in articles_to_parse:
         if a in cached_data:
             for item in cached_data[a]:
-                results.append({
-                    "article": a,
-                    "site": "forkshop.ru",
-                    "price": item["price"],
-                    "url": item["url"],
-                })
+                results.append(
+                    {
+                        "article": a,
+                        "site": "forkshop.ru",
+                        "price": item["price"],
+                        "url": item["url"],
+                    }
+                )
         else:
             forkshop_articles.append(a)
 
@@ -242,7 +276,7 @@ async def run_forkshop_playwright(articles_to_parse):
                     try:
                         await page.wait_for_selector("input#oem", timeout=5000)
                         search_input = page.locator("input#oem").first
-                    except: # noqa:
+                    except:  # noqa:
                         search_input = None
 
                     if not search_input:
@@ -261,7 +295,9 @@ async def run_forkshop_playwright(articles_to_parse):
                     await page.keyboard.press("Backspace")
                     await asyncio.sleep(0.1)
                     await search_input.fill("")
-                    await search_input.evaluate("el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }")  # noqa: E501
+                    await search_input.evaluate(
+                        "el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }"
+                    )  # noqa: E501
                     await asyncio.sleep(0.3)
 
                     await search_input.press_sequentially(
@@ -296,7 +332,9 @@ async def run_forkshop_playwright(articles_to_parse):
                                 )
                                 await page.goto(prod_url, wait_until="domcontentloaded")
                                 await handle_robot_page(page)
-                                raw_price = await page.evaluate('() => document.querySelector(".b-nep-mstd-price")?.textContent')  # noqa: E501
+                                raw_price = await page.evaluate(
+                                    '() => document.querySelector(".b-nep-mstd-price")?.textContent'
+                                )  # noqa: E501
                                 price = clean_forkshop_price(raw_price)
                                 url = prod_url
 
@@ -342,14 +380,17 @@ async def run_forkshop_playwright(articles_to_parse):
     return results
 
 
-async def main(excel_file, selected_sites):
+async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_row=2):
     cache.init_db()
 
     print(f"[MAIN] Чтение артикулов: {excel_file}...", flush=True)
-    articles_to_parse = load_articles(excel_file)
+
+    articles_to_parse, df_source = load_articles(
+        excel_file, art_col, price_col, start_row
+    )
 
     if not articles_to_parse:
-        print("[MAIN] Список артикулов пуст!", flush=True)
+        print("[MAIN] Список артикулов пуст или произошла ошибка чтения!", flush=True)
         return
 
     print(f"[TOTAL_ARTICLES]:{len(articles_to_parse)}", flush=True)
@@ -396,12 +437,14 @@ async def main(excel_file, selected_sites):
             for a in articles_to_parse:
                 if a in cached_data:
                     for item in cached_data[a]:
-                        all_results.append({
-                            "article": a,
-                            "site": spider_name,
-                            "price": item["price"],
-                            "url": item["url"],
-                        })
+                        all_results.append(
+                            {
+                                "article": a,
+                                "site": spider_name,
+                                "price": item["price"],
+                                "url": item["url"],
+                            }
+                        )
                 else:
                     spider_articles.append(a)
 
@@ -438,20 +481,29 @@ async def main(excel_file, selected_sites):
             {
                 "Артикул": res.get("article"),
                 "Сайт": res.get("site"),
-                "Цена": res.get("price"),
+                "Цена конкурента": res.get("price"),
                 "Ссылка на товар": res.get("url", ""),
             }
         )
 
     if rows:
-        df_out = pd.DataFrame(rows)
+        df_results = pd.DataFrame(rows)
+        df_results = df_results.drop_duplicates()
+
+        final_df = pd.merge(df_source, df_results, on="Артикул", how="left")
+        final_df = final_df.loc[:, ~final_df.columns.str.contains("^Unnamed")]
+        cols = final_df.columns.tolist()
+        if "Артикул" in cols:
+            cols.insert(0, cols.pop(cols.index("Артикул")))
+            final_df = final_df[cols]
+
         input_path = Path(excel_file)
         target_dir = input_path.parent
 
         date_prefix = datetime.now().strftime("%Y_%m_%d_%H_%M")
         out_file = target_dir / f"{date_prefix}_parsed_prices.xlsx"
 
-        df_out.to_excel(out_file, index=False)
+        final_df.to_excel(out_file, index=False)
         print(
             f"\n[MAIN] Все задачи выполнены! Результаты сохранены в {out_file}",
             flush=True,
