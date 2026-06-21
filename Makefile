@@ -3,6 +3,7 @@
 build:
 	pip install -r requirements.txt
 	pyinstaller --noconsole \
+			--icon="icons/icon_macos.icns" \
 			--noconfirm \
             --onefile \
             --clean \

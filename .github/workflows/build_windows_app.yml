@@ -32,6 +32,8 @@ jobs:
     - name: Build EXE with PyInstaller
       run: |
         pyinstaller --noconsole `
+            --noconfirm `
+            --icon="icons\icon_win.ico" `
             --onefile `
             --clean `
             --name="WebScraper" `
