@@ -406,20 +406,21 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
             ),
             "ROBOTSTXT_OBEY": False,
             "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
-            "CONCURRENT_REQUESTS": 16,
-            "CONCURRENT_REQUESTS_PER_DOMAIN": 4,
-            "DOWNLOAD_DELAY": 0.2,
+            "CONCURRENT_REQUESTS": 32,
+            "CONCURRENT_REQUESTS_PER_DOMAIN": 16,
+            "DOWNLOAD_DELAY": 0.1,
             "RANDOMIZE_DOWNLOAD_DELAY": True,
             "AUTOTHROTTLE_ENABLED": True,
-            "AUTOTHROTTLE_START_DELAY": 1.0,
-            "AUTOTHROTTLE_MAX_DELAY": 5.0,
-            "AUTOTHROTTLE_TARGET_CONCURRENCY": 2.0,
+            "AUTOTHROTTLE_START_DELAY": 0.2,
+            "AUTOTHROTTLE_MAX_DELAY": 2.0,
+            "AUTOTHROTTLE_TARGET_CONCURRENCY": 8.0,
             "COOKIES_ENABLED": False,
             "RETRY_ENABLED": True,
-            "RETRY_TIMES": 2,
-            "RETRY_HTTP_CODES": [500, 502, 503, 504],
+            "RETRY_TIMES": 3,
+            "RETRY_HTTP_CODES": [429, 500, 502, 503, 504],
             "DNS_RESOLVER": "scrapy.resolver.CachingThreadedResolver",
-            "REACTOR_THREADPOOL_MAXSIZE": 20,
+            "REACTOR_THREADPOOL_MAXSIZE": 32,
+            "LOG_LEVEL": "INFO",
         }
     )
 
@@ -445,6 +446,10 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
 
             spider_articles = []
             cached_data = cache.get_cached_results_bulk(spider_name, articles_to_parse)
+            print(
+                f"[CACHE DEBUG] Для паука '{spider_name}' найдено в кэше: {len(cached_data)} из {len(articles_to_parse)} запрашиваемых артикулов.",
+                flush=True,
+            )
 
             for a in articles_to_parse:
                 if a in cached_data:
@@ -460,6 +465,13 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
                 else:
                     spider_articles.append(a)
 
+            if spider_articles:
+                print(
+                    f"[CACHE DEBUG] Первые 10 артикулов, которых НЕТ в кэше для '{spider_name}':",
+                    spider_articles[:10],
+                    flush=True,
+                )
+
             if not spider_articles:
                 print(
                     f"[MAIN] Для паука {spider_name} нет новых артикулов — данные добавлены из кэша.",
@@ -473,8 +485,13 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
             deferreds.append(d)
 
         if deferreds:
-            futures = [d.asFuture(loop) for d in deferreds]
-            await asyncio.gather(*futures)
+            from twisted.internet.defer import DeferredList
+
+            # Объединяем деферреды силами самого Twisted
+            dl = DeferredList(deferreds)
+            # Конвертируем в единую asyncio-футуру и ждем её завершения
+            await dl.asFuture(loop)
+
             for lst in results_lists:
                 all_results.extend(lst)
             print("[MAIN] Асинхронный пул Scrapy завершен.")
@@ -484,7 +501,10 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
             )
 
     if "forkshop.ru" in selected_sites:
-        forkshop_res = await run_forkshop_playwright(articles_to_parse)
+        from forkshop_parser import run_forkshop_cloak
+
+        print("[MAIN] Запуск Forkshop через изолированный поток asyncio.to_thread...")
+        forkshop_res = await asyncio.to_thread(run_forkshop_cloak, articles_to_parse)
         all_results.extend(forkshop_res)
 
     rows = []
