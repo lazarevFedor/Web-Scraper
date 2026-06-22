@@ -406,8 +406,20 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
             ),
             "ROBOTSTXT_OBEY": False,
             "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
-            "CONCURRENT_REQUESTS": 32,
-            "DOWNLOAD_DELAY": 0.1,
+            "CONCURRENT_REQUESTS": 16,
+            "CONCURRENT_REQUESTS_PER_DOMAIN": 4,
+            "DOWNLOAD_DELAY": 0.2,
+            "RANDOMIZE_DOWNLOAD_DELAY": True,
+            "AUTOTHROTTLE_ENABLED": True,
+            "AUTOTHROTTLE_START_DELAY": 1.0,
+            "AUTOTHROTTLE_MAX_DELAY": 5.0,
+            "AUTOTHROTTLE_TARGET_CONCURRENCY": 2.0,
+            "COOKIES_ENABLED": False,
+            "RETRY_ENABLED": True,
+            "RETRY_TIMES": 2,
+            "RETRY_HTTP_CODES": [500, 502, 503, 504],
+            "DNS_RESOLVER": "scrapy.resolver.CachingThreadedResolver",
+            "REACTOR_THREADPOOL_MAXSIZE": 20,
         }
     )
 
