@@ -487,9 +487,7 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
         if deferreds:
             from twisted.internet.defer import DeferredList
 
-            # Объединяем деферреды силами самого Twisted
             dl = DeferredList(deferreds)
-            # Конвертируем в единую asyncio-футуру и ждем её завершения
             await dl.asFuture(loop)
 
             for lst in results_lists:
