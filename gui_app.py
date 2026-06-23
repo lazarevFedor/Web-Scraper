@@ -28,7 +28,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Web-Scraper by Lazarev Fyodor")
-        self.setMinimumSize(600, 350)
+        self.setMinimumSize(600, 400)
 
         self.process = None
         self.is_paused = False
@@ -44,35 +44,55 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central_widget)
         main_layout = QVBoxLayout(central_widget)
 
-        # 1. Выбор файла
         file_group = QGroupBox("Исходные данные")
-        file_layout = QHBoxLayout()
+        file_layout = QVBoxLayout()
+
+        browse_layout = QHBoxLayout()
         self.txt_file_path = QLineEdit("Product_price_list.xlsx")
         btn_browse = QPushButton("Обзор...")
         btn_browse.clicked.connect(self.browse_file)
-        file_layout.addWidget(self.txt_file_path)
-        file_layout.addWidget(btn_browse)
+        browse_layout.addWidget(self.txt_file_path)
+        browse_layout.addWidget(btn_browse)
+        file_layout.addLayout(browse_layout)
+
+        settings_layout = QHBoxLayout()
+
+        self.txt_start_row = QLineEdit("2")
+        self.txt_start_row.setFixedWidth(40)
+
+        self.txt_article_col = QLineEdit("A")
+        self.txt_article_col.setFixedWidth(40)
+
+        self.txt_price_col = QLineEdit("B")
+        self.txt_price_col.setFixedWidth(40)
+        self.txt_price_col.setPlaceholderText("Нет")
+
+        settings_layout.addWidget(QLabel("Строка начала данных:"))
+        settings_layout.addWidget(self.txt_start_row)
+        settings_layout.addWidget(QLabel("Колонка Артикул:"))
+        settings_layout.addWidget(self.txt_article_col)
+        settings_layout.addWidget(QLabel("Колонка Цена (необязательно):"))
+        settings_layout.addWidget(self.txt_price_col)
+        settings_layout.addStretch()
+
+        file_layout.addLayout(settings_layout)
         file_group.setLayout(file_layout)
         main_layout.addWidget(file_group)
 
-        # 2. Выбор сайтов
         sites_group = QGroupBox("Сайты для обработки")
         sites_layout = QGridLayout()
         self.chk_dct = QCheckBox("dct-parts.ru", checked=True)
         self.chk_mixtcar = QCheckBox("mixtcar.ru", checked=True)
         self.chk_wilmart = QCheckBox("wilmart-sale.com", checked=True)
-        self.chk_gkun = QCheckBox("gkunservice.ru", checked=True)
-        self.chk_forkshop = QCheckBox("forkshop.ru", checked=True)
+        # self.chk_forkshop = QCheckBox("forkshop.ru", checked=True)
 
         sites_layout.addWidget(self.chk_dct, 0, 0)
         sites_layout.addWidget(self.chk_mixtcar, 0, 1)
         sites_layout.addWidget(self.chk_wilmart, 1, 0)
-        sites_layout.addWidget(self.chk_gkun, 1, 1)
-        sites_layout.addWidget(self.chk_forkshop, 2, 0, 1, 2)
+        # sites_layout.addWidget(self.chk_forkshop, 2, 0, 1, 2)
         sites_group.setLayout(sites_layout)
         main_layout.addWidget(sites_group)
 
-        # 3. Индикаторы прогресса
         progress_group = QGroupBox("Прогресс выполнения")
         progress_layout = QVBoxLayout()
         self.lbl_counter = QLabel("Отработано задач: 0 / 0")
@@ -86,7 +106,6 @@ class MainWindow(QMainWindow):
         progress_group.setLayout(progress_layout)
         main_layout.addWidget(progress_group)
 
-        # 4. Кнопки управления
         btn_layout = QHBoxLayout()
         self.btn_start = QPushButton("Старт")
         self.btn_pause = QPushButton("Пауза")
@@ -143,6 +162,16 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ошибка", f"Файл {excel_path} не найден!")
             return
 
+        start_row_str = self.txt_start_row.text().strip()
+        if not start_row_str.isdigit() or int(start_row_str) < 1:
+            QMessageBox.warning(
+                self, "Ошибка", "Строка начала данных должна быть числом от 1 и больше!"
+            )
+            return
+
+        art_col = self.txt_article_col.text().strip().upper()
+        price_col = self.txt_price_col.text().strip().upper()
+
         selected = []
         if self.chk_dct.isChecked():
             selected.append("dct-parts.ru")
@@ -150,10 +179,8 @@ class MainWindow(QMainWindow):
             selected.append("mixtcar.ru")
         if self.chk_wilmart.isChecked():
             selected.append("wilmart-sale.com")
-        if self.chk_gkun.isChecked():
-            selected.append("gkunservice.ru")
-        if self.chk_forkshop.isChecked():
-            selected.append("forkshop.ru")
+        # if self.chk_forkshop.isChecked():
+        #     selected.append("forkshop.ru")
 
         if not selected:
             QMessageBox.warning(self, "Внимание", "Выберите хотя бы один сайт!")
@@ -165,7 +192,7 @@ class MainWindow(QMainWindow):
         self.is_paused = False
 
         self.progress_bar.setValue(0)
-        self.lbl_status.setText("Статус: Запуск подпроцесса...")
+        self.lbl_status.setText("Статус: Подготовка к запуску...")
 
         self.btn_start.setEnabled(False)
         self.btn_clear_cache.setEnabled(False)
@@ -181,7 +208,7 @@ class MainWindow(QMainWindow):
         try:
             with open(log_path, "w", encoding="utf-8") as f:
                 f.write(f"Start parsing session: {datetime.now()}\n")
-        except: # noqa:
+        except:  # noqa:
             pass
 
         self.process = QProcess()
@@ -190,7 +217,16 @@ class MainWindow(QMainWindow):
         self.process.finished.connect(self.process_finished)
 
         sites_str = ",".join(selected)
-        self.process.start(sys.executable, ["main.py", excel_path, sites_str])
+
+        args = [
+            "main.py",
+            excel_path,
+            sites_str,
+            art_col,
+            price_col if price_col else "NONE",
+            start_row_str,
+        ]
+        self.process.start(sys.executable, args)
 
     def handle_output(self):
         data = (
@@ -204,7 +240,7 @@ class MainWindow(QMainWindow):
         try:
             with open(log_path, "a", encoding="utf-8") as f:
                 f.write(data)
-        except: # noqa:
+        except:  # noqa:
             pass
 
         for line in data.splitlines():
@@ -220,7 +256,7 @@ class MainWindow(QMainWindow):
                     self.lbl_counter.setText(
                         f"Отработано задач: 0 / {self.max_progress}"
                     )
-                except: # noqa:
+                except:  # noqa:
                     pass
 
             elif "[PIPELINE] Marked processed:" in clean_line:
@@ -248,7 +284,7 @@ class MainWindow(QMainWindow):
                 if not self.is_paused:
                     os_process.suspend()
                     self.is_paused = True
-                    self.btn_pause.setText("Continuum")
+                    self.btn_pause.setText("Продолжить")
                     self.lbl_status.setText("Статус: На паузе")
                 else:
                     os_process.resume()
@@ -309,14 +345,26 @@ if __name__ == "__main__":
             from twisted.internet import reactor
 
             excel_arg = sys.argv[2] if len(sys.argv) > 2 else "Product_price_list.xlsx"
-            sites_arg = sys.argv[3].split(",") if len(sys.argv) > 3 else []
+            sites_arg = (
+                sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else []
+            )
+            art_col_arg = sys.argv[4] if len(sys.argv) > 4 else "A"
+            price_col_arg = sys.argv[5] if len(sys.argv) > 5 else "NONE"
+            try:
+                start_row_arg = int(sys.argv[6]) if len(sys.argv) > 6 else 2
+            except ValueError:
+                start_row_arg = 2
 
-            future = asyncio.ensure_future(parser_backend.main(excel_arg, sites_arg))
+            future = asyncio.ensure_future(
+                parser_backend.main(
+                    excel_arg, sites_arg, art_col_arg, price_col_arg, start_row_arg
+                )
+            )
 
             def stop_reactor(fut):
                 try:
                     fut.result()
-                except Exception: # noqa:
+                except Exception:  # noqa:
                     crash_log_path = (
                         Path(sys.executable).parent / "backend_error.txt"
                         if getattr(sys, "frozen", False)
@@ -331,7 +379,7 @@ if __name__ == "__main__":
             future.add_done_callback(stop_reactor)
             reactor.run()
 
-        except Exception as e: # noqa:
+        except Exception as e:  # noqa:
             crash_log_path = (
                 Path(sys.executable).parent / "backend_error.txt"
                 if getattr(sys, "frozen", False)
