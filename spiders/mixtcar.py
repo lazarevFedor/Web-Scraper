@@ -29,19 +29,34 @@ class MixtcarSpider(scrapy.Spider):
     def start_requests(self):
         for url in self.start_urls:
             orig = self.article_map.get(url, "Unknown")
+            protected_url = f"{url}#art={orig}"
             yield scrapy.Request(
-                url=url,
+                url=protected_url,
                 callback=self.parse,
                 meta={"requested_article": orig, "original_article": orig},
                 dont_filter=True,
             )
 
     def parse(self, response):
-        requested_article = (
-            response.meta.get("requested_article")
-            or response.meta.get("original_article")
-            or next((a for a in self.articles if str(a) in response.url), "Unknown")
-        )
+        requested_article = response.meta.get("requested_article") or response.meta.get("original_article")
+
+        # 2. Если meta потерялась, достаем артикул из хэш-тега #art= в URL
+        if not requested_article:
+            # Собираем все возможные URL: финальный, текущего запроса и всю историю редиректов
+            urls_to_check = [response.url, response.request.url]
+            if "redirect_urls" in response.meta:
+                urls_to_check.extend(response.meta["redirect_urls"])
+
+            # Ищем, в каком из URL сохранился наш маркер #art=
+            for url in urls_to_check:
+                if "#art=" in url:
+                    # Разделяем строку по '#art=' и берем последний элемент (сам артикул)
+                    requested_article = url.split("#art=")[-1]
+                    break
+
+        # 3. Последний рубеж (fallback): если хэша нигде нет, ищем подстроку артикула в URL карточки
+        if not requested_article:
+            requested_article = next((a for a in self.articles if str(a) in response.url), "Unknown")
 
         if (
             response.css(".card-b__price").get()

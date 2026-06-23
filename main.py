@@ -498,13 +498,6 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
                 "[MAIN] Нет новых артикулов для Scrapy пауков (все загружены из кэша)."
             )
 
-    if "forkshop.ru" in selected_sites:
-        from forkshop_parser import run_forkshop_cloak
-
-        print("[MAIN] Запуск Forkshop через изолированный поток asyncio.to_thread...")
-        forkshop_res = await asyncio.to_thread(run_forkshop_cloak, articles_to_parse)
-        all_results.extend(forkshop_res)
-
     rows = []
     for res in all_results:
         rows.append(
