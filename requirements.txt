@@ -12,3 +12,4 @@ PyQt6-Qt6==6.11.1
 PyQt6_sip==13.11.1
 Scrapy==2.16.0
 Twisted==26.4.0
+openpyxl==3.1.5
