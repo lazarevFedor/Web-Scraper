@@ -5,6 +5,19 @@ import re
 class MixtcarSpider(scrapy.Spider):
     name = "mixtcar"
 
+    # Оптимальные настройки для стабильной и быстрой работы
+    custom_settings = {
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 4,  # Скорость парсинга в 4 потока
+        "DOWNLOAD_DELAY": 0.3,  # Небольшая маскировочная пауза
+        "RANDOMIZE_DOWNLOAD_DELAY": True,
+        "AUTOTHROTTLE_ENABLED": True,  # Автоматический контроль нагрузки
+        "AUTOTHROTTLE_START_DELAY": 0.5,
+        "AUTOTHROTTLE_MAX_DELAY": 5.0,
+        "RETRY_TIMES": 4,  # Повтор запроса при сбоях сервера
+        "RETRY_HTTP_CODES": [429, 500, 502, 503, 504],
+        "COOKIES_ENABLED": True,
+    }
+
     def __init__(self, articles=None, results=None, results_sink=None, *args, **kwargs):
         super(MixtcarSpider, self).__init__(*args, **kwargs)
         self.articles = articles or []
@@ -40,105 +53,104 @@ class MixtcarSpider(scrapy.Spider):
     def parse(self, response):
         requested_article = response.meta.get("requested_article") or response.meta.get("original_article")
 
-        # 2. Если meta потерялась, достаем артикул из хэш-тега #art= в URL
+        # Восстановление артикула, если meta-данные потерялись при редиректах
         if not requested_article:
-            # Собираем все возможные URL: финальный, текущего запроса и всю историю редиректов
             urls_to_check = [response.url, response.request.url]
             if "redirect_urls" in response.meta:
                 urls_to_check.extend(response.meta["redirect_urls"])
 
-            # Ищем, в каком из URL сохранился наш маркер #art=
             for url in urls_to_check:
                 if "#art=" in url:
-                    # Разделяем строку по '#art=' и берем последний элемент (сам артикул)
                     requested_article = url.split("#art=")[-1]
                     break
 
-        # 3. Последний рубеж (fallback): если хэша нигде нет, ищем подстроку артикула в URL карточки
         if not requested_article:
             requested_article = next((a for a in self.articles if str(a) in response.url), "Unknown")
 
-        if (
-            response.css(".card-b__price").get()
-            or response.css(".card-b__article").get()
-        ):
-            yield from self.parse_product(response)
+        # 1. Если сайт при поиске сразу перекинул в одиночную карточку товара
+        if response.css(".card-b__price").get() or response.css(".card-b__article").get():
+            yield from self.parse_product_page(response, requested_article)
             return
 
-        product_links = response.css(
-            ".list_item--desc .desc__title a::attr(href)"
-        ).getall()
+        # 2. Сбор данных из сетки/плитки результатов поиска (div-блоки)
+        valid_matches = []
 
-        if not product_links:
-            product_links = response.css(".desc__title a::attr(href)").getall()
+        # Находим все карточки товаров в выдаче
+        items = response.css(".pruduct_grid_item")
 
-        if product_links:
-            for link in product_links:
-                yield response.follow(
-                    url=link,
-                    callback=self.parse_product,
-                    meta={
-                        "requested_article": requested_article,
-                        "original_article": response.meta.get(
-                            "original_article", requested_article
-                        ),
-                    },
-                    dont_filter=True,
-                )
-        else:
-            yield {
-                "article": requested_article,
-                "site": "mixtcar.ru",
-                "price": "",
-            }
+        for item in items:
+            # Извлекаем текст с артикулом и брендом (например: "Артикул: 000000001700 Бренд: EP")
+            about_text = "".join(item.css(".desc__about ::text").getall()).strip()
+            # Извлекаем сырую строку цены (например: "44 \t\t\t ₽")
+            price_raw = "".join(item.css(".price__count ::text").getall()).strip()
 
-    def parse_product(self, response):
-        requested_article = (
-            response.meta.get("requested_article")
-            or response.meta.get("original_article")
-            or next((a for a in self.articles if str(a) in response.url), "Unknown")
-        )
+            if not about_text or not price_raw:
+                continue
 
-        found_sku = "".join(response.css(".card-b__article ::text").getall()).strip()
-
-        if found_sku and self.match_articles(requested_article, found_sku):
-            price_raw = "".join(response.css(".card-b__price ::text").getall()).strip()
-
-            final_price = ""
-            if price_raw:
+            # Проверяем, соответствует ли артикул в блоке искомому
+            if self.match_articles(requested_article, about_text):
+                # Очищаем цену от пробельных символов и знака рубля
                 clean_price_str = re.sub(r"\s+", "", price_raw)
-
                 price_match = re.search(r"[\d.,]+", clean_price_str)
 
                 if price_match:
                     try:
                         num_str = price_match.group(0).replace(",", ".")
                         final_price = float(num_str)
+                        if final_price > 0:
+                            # Собираем ссылку на конкретный товар
+                            link = item.css(".desc__title a::attr(href)").get() or item.css(
+                                ".pruduct_grid_item_image_link::attr(href)").get()
+                            item_url = response.urljoin(link) if link else response.url
+                            valid_matches.append((final_price, item_url))
                     except ValueError:
-                        final_price = price_raw
-                else:
-                    final_price = price_raw
+                        pass
 
+        # 3. Выбор лучшего предложения и отправка в pipeline
+        if valid_matches:
+            # Сортируем по цене и берем минимальную (самую выгодную)
+            best_price, best_url = min(valid_matches, key=lambda x: x[0])
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",
-                "price": final_price,
-                "url": response.url,
+                "price": best_price,
+                "url": best_url,
             }
         else:
+            # Если ничего не подошло по match_articles или пустая выдача
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",
                 "price": "",
             }
 
+    def parse_product_page(self, response, requested_article):
+        """ Метод-fallback на случай прямого перехода внутрь карточки """
+        found_sku = "".join(response.css(".card-b__article ::text").getall()).strip()
+        price_raw = "".join(response.css(".card-b__price ::text").getall()).strip()
+
+        final_price = ""
+        if price_raw and found_sku and self.match_articles(requested_article, found_sku):
+            clean_price_str = re.sub(r"\s+", "", price_raw)
+            price_match = re.search(r"[\d.,]+", clean_price_str)
+            if price_match:
+                try:
+                    final_price = float(price_match.group(0).replace(",", "."))
+                except ValueError:
+                    final_price = price_raw
+
+        yield {
+            "article": requested_article,
+            "site": "mixtcar.ru",
+            "price": final_price,
+            "url": response.url,
+        }
+
     def match_articles(self, requested, found_sku_text):
         if not found_sku_text or not requested:
             return False
 
-        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip(
-            "0"
-        )
+        req_clean = "".join(c for c in str(requested).lower() if c.isalnum()).lstrip("0")
         if not req_clean:
             return False
 

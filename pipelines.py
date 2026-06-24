@@ -20,8 +20,8 @@ class MemoryCollectorPipeline:
                     spider_name, article_str, price=price_str, url=url_str
                 )
                 print(
-                    "[PIPELINE] Marked processed: {spider_name} | "
-                    "article: {article_str} | price: {price_str}",
+                    f"[PIPELINE] Marked processed: {spider_name} | "
+                    f"article: {article_str} | price: {price_str}",
                     flush=True,
                 )
             else:
