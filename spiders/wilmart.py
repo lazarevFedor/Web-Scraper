@@ -48,7 +48,9 @@ class WilmartSpider(scrapy.Spider):
             )
 
     def parse(self, response):
-        requested_article = response.meta.get("requested_article") or response.meta.get("original_article")
+        requested_article = response.meta.get("requested_article") or response.meta.get(
+            "original_article"
+        )
 
         # 2. Если meta потерялась, достаем артикул из хэш-тега #art= в URL
         if not requested_article:
@@ -66,7 +68,9 @@ class WilmartSpider(scrapy.Spider):
 
         # 3. Последний рубеж (fallback): если хэша нигде нет, ищем подстроку артикула в URL карточки
         if not requested_article:
-            requested_article = next((a for a in self.articles if str(a) in response.url), "Unknown")
+            requested_article = next(
+                (a for a in self.articles if str(a) in response.url), "Unknown"
+            )
 
         is_product_page = (
             "/search/" not in response.url
