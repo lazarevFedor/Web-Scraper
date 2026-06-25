@@ -130,7 +130,7 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
             ),
             "ROBOTSTXT_OBEY": False,
             "ITEM_PIPELINES": {"pipelines.MemoryCollectorPipeline": 100},
-            "CONCURRENT_REQUESTS": 32,
+            "CONCURRENT_REQUESTS": 64,
             "CONCURRENT_REQUESTS_PER_DOMAIN": 16,
             "DOWNLOAD_DELAY": 0.1,
             "RANDOMIZE_DOWNLOAD_DELAY": True,
@@ -170,10 +170,6 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
 
             spider_articles = []
             cached_data = cache.get_cached_results_bulk(spider_name, articles_to_parse)
-            print(
-                f"[CACHE DEBUG] Для паука '{spider_name}' найдено в кэше: {len(cached_data)} из {len(articles_to_parse)} запрашиваемых артикулов.",
-                flush=True,
-            )
 
             for a in articles_to_parse:
                 if a in cached_data:
@@ -188,13 +184,6 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
                         )
                 else:
                     spider_articles.append(a)
-
-            if spider_articles:
-                print(
-                    f"[CACHE DEBUG] Первые 10 артикулов, которых НЕТ в кэше для '{spider_name}':",
-                    spider_articles[:10],
-                    flush=True,
-                )
 
             if not spider_articles:
                 print(

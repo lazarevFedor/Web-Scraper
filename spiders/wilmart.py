@@ -4,15 +4,34 @@ import re
 
 class WilmartSpider(scrapy.Spider):
     name = "wilmart"
+
     custom_settings = {
-        "DOWNLOAD_DELAY": 2.0,
-        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 32,
+        "DOWNLOAD_DELAY": 0.75,
         "RANDOMIZE_DOWNLOAD_DELAY": True,
         "AUTOTHROTTLE_ENABLED": True,
         "AUTOTHROTTLE_START_DELAY": 1.0,
-        "AUTOTHROTTLE_MAX_DELAY": 10.0,
-        "RETRY_TIMES": 3,
-        "RETRY_HTTP_CODES": [429, 503, 504, 500, 502],
+        "AUTOTHROTTLE_MAX_DELAY": 15.0,
+        "AUTOTHROTTLE_TARGET_CONCURRENCY": 1.0,
+        "RETRY_TIMES": 1,
+        "RETRY_HTTP_CODES": [403, 429, 500, 502, 503, 504],
+        "COOKIES_ENABLED": False,
+        "USER_AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "DEFAULT_REQUEST_HEADERS": {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+            "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
+            "Accept-Encoding": "gzip, deflate, br",
+            "Connection": "keep-alive",
+            "Upgrade-Insecure-Requests": "1",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-User": "?1",
+            "Cache-Control": "max-age=0",
+            "sec-ch-ua": '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": '"Windows"',
+        },
     }
 
     def __init__(self, articles=None, results=None, results_sink=None, *args, **kwargs):
@@ -52,21 +71,15 @@ class WilmartSpider(scrapy.Spider):
             "original_article"
         )
 
-        # 2. Если meta потерялась, достаем артикул из хэш-тега #art= в URL
         if not requested_article:
-            # Собираем все возможные URL: финальный, текущего запроса и всю историю редиректов
             urls_to_check = [response.url, response.request.url]
             if "redirect_urls" in response.meta:
                 urls_to_check.extend(response.meta["redirect_urls"])
-
-            # Ищем, в каком из URL сохранился наш маркер #art=
             for url in urls_to_check:
                 if "#art=" in url:
-                    # Разделяем строку по '#art=' и берем последний элемент (сам артикул)
                     requested_article = url.split("#art=")[-1]
                     break
 
-        # 3. Последний рубеж (fallback): если хэша нигде нет, ищем подстроку артикула в URL карточки
         if not requested_article:
             requested_article = next(
                 (a for a in self.articles if str(a) in response.url), "Unknown"
@@ -80,25 +93,47 @@ class WilmartSpider(scrapy.Spider):
         )
 
         if is_product_page:
-            yield from self.parse_product(response)
+            yield from self.parse_product_page(response, requested_article)
             return
 
-        product_links = response.css(".search_list .item .name a::attr(href)").getall()
-        product_links = list(set(product_links))
+        valid_matches = []
 
-        if product_links:
-            for link in product_links:
-                yield response.follow(
-                    url=link,
-                    callback=self.parse_product,
-                    meta={
-                        "requested_article": requested_article,
-                        "original_article": response.meta.get(
-                            "original_article", requested_article
-                        ),
-                    },
-                    dont_filter=True,
-                )
+        items = response.css(".search_list .item")
+
+        for item in items:
+            raw_sku_text = "".join(item.css(".kod ::text").getall()).strip()
+            raw_price_text = "".join(item.css(".price ::text").getall()).strip()
+
+            if not raw_sku_text or not raw_price_text:
+                continue
+
+            if self.match_articles(requested_article, raw_sku_text):
+                clean_price_str = re.sub(r"\s+", "", raw_price_text)
+                price_match = re.search(r"[\d.,]+", clean_price_str)
+
+                if price_match:
+                    try:
+                        num_str = price_match.group(0).replace(",", ".")
+                        final_price = float(num_str)
+                        if final_price > 0:
+                            # Достаем ссылку на товар
+                            link = (
+                                item.css(".name a::attr(href)").get()
+                                or item.css("a.img::attr(href)").get()
+                            )
+                            item_url = response.urljoin(link) if link else response.url
+                            valid_matches.append((final_price, item_url))
+                    except ValueError:
+                        pass
+
+        if valid_matches:
+            best_price, best_url = min(valid_matches, key=lambda x: x[0])
+            yield {
+                "article": requested_article,
+                "site": "wilmart-sale.com",
+                "price": best_price,
+                "url": best_url,
+            }
         else:
             yield {
                 "article": requested_article,
@@ -106,13 +141,7 @@ class WilmartSpider(scrapy.Spider):
                 "price": "",
             }
 
-    def parse_product(self, response):
-        requested_article = (
-            response.meta.get("requested_article")
-            or response.meta.get("original_article")
-            or next((a for a in self.articles if str(a) in response.url), "Unknown")
-        )
-
+    def parse_product_page(self, response, requested_article):
         found_skus = []
         rows = response.css('div[data-tabs="accordion-wrapper"] table tr')
         if not rows:
@@ -121,7 +150,6 @@ class WilmartSpider(scrapy.Spider):
         for row in rows:
             prop_name = row.xpath("./td[1]//text()").get(default="").strip().lower()
             prop_value = row.xpath("./td[2]//text()").get(default="").strip()
-
             if "артикул" in prop_name and prop_value:
                 found_skus.append(prop_value)
 
