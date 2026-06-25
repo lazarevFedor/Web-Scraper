@@ -3,7 +3,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-if getattr(sys, "frozen", False):
+
+if getattr(sys, 'frozen', False):
     DB_PATH = Path(sys.executable).parent / "parse_cache.db"
 else:
     DB_PATH = Path(__file__).parent / "parse_cache.db"
@@ -14,7 +15,8 @@ def init_db(db_path: Optional[str] = None) -> None:
     conn = sqlite3.connect(path)
     cur = conn.cursor()
 
-    cur.execute("""
+    cur.execute(
+        """
         CREATE TABLE IF NOT EXISTS processed
         (
             spider       TEXT NOT NULL,
@@ -24,7 +26,8 @@ def init_db(db_path: Optional[str] = None) -> None:
             processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (spider, article, url)
         )
-        """)
+        """
+    )
 
     try:
         cur.execute("ALTER TABLE processed ADD COLUMN price TEXT")
@@ -49,13 +52,9 @@ def is_processed(spider: str, article: str, db_path: Optional[str] = None) -> bo
     return res is not None
 
 
-def mark_processed(
-    spider: str,
-    article: str,
-    price: str = "",
-    url: str = "",
-    db_path: Optional[str] = None,
-) -> None:
+def mark_processed(spider: str, article: str,
+                   price: str = "", url: str = "",
+                   db_path: Optional[str] = None) -> None:
     path = Path(db_path) if db_path else DB_PATH
     conn = sqlite3.connect(path)
     cur = conn.cursor()
@@ -79,7 +78,7 @@ def get_cached_result(spider_name, article, db_path: Optional[str] = None):
     try:
         cursor.execute(
             "SELECT price, url FROM processed WHERE spider=? AND article=?",
-            (spider_name, article),
+            (spider_name, article)
         )
         row = cursor.fetchone()
     except sqlite3.OperationalError as e:
@@ -106,13 +105,11 @@ def get_cached_results_bulk(spider_name, articles, db_path: Optional[str] = None
 
     try:
         for i in range(0, len(articles), chunk_size):
-            chunk = articles[i : i + chunk_size]
+            chunk = articles[i:i + chunk_size]
 
-            placeholders = ",".join(["?"] * len(chunk))
-            query = (
-                f"SELECT article, price, url "
-                f"FROM processed WHERE spider=? AND article IN ({placeholders})"
-            )
+            placeholders = ','.join(['?'] * len(chunk))
+            query = (f"SELECT article, price, url "
+                     f"FROM processed WHERE spider=? AND article IN ({placeholders})")
 
             cursor.execute(query, [spider_name] + chunk)
 
