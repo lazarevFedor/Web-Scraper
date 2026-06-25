@@ -5,35 +5,6 @@ import re
 class MixtcarSpider(scrapy.Spider):
     name = "mixtcar"
 
-    custom_settings = {
-        "CONCURRENT_REQUESTS_PER_DOMAIN": 32,
-        "DOWNLOAD_DELAY": 0.3,
-        "RANDOMIZE_DOWNLOAD_DELAY": True,
-        "AUTOTHROTTLE_ENABLED": True,
-        "AUTOTHROTTLE_START_DELAY": 0.5,
-        "AUTOTHROTTLE_MAX_DELAY": 5.0,
-        "AUTOTHROTTLE_TARGET_CONCURRENCY": 1.0,
-        "RETRY_TIMES": 1,
-        "RETRY_HTTP_CODES": [403, 429, 500, 502, 503, 504],
-        "COOKIES_ENABLED": False,
-        "USER_AGENT": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "DEFAULT_REQUEST_HEADERS": {
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-            "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Connection": "keep-alive",
-            "Upgrade-Insecure-Requests": "1",
-            "Sec-Fetch-Dest": "document",
-            "Sec-Fetch-Mode": "navigate",
-            "Sec-Fetch-Site": "none",
-            "Sec-Fetch-User": "?1",
-            "Cache-Control": "max-age=0",
-            "sec-ch-ua": '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-            "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": '"Windows"',
-        },
-    }
-
     def __init__(self, articles=None, results=None, results_sink=None, *args, **kwargs):
         super(MixtcarSpider, self).__init__(*args, **kwargs)
         self.articles = articles or []
@@ -67,71 +38,53 @@ class MixtcarSpider(scrapy.Spider):
             )
 
     def parse(self, response):
-        requested_article = response.meta.get("requested_article") or response.meta.get(
-            "original_article"
-        )
+        requested_article = response.meta.get("requested_article") or response.meta.get("original_article")
 
+        # 2. Если meta потерялась, достаем артикул из хэш-тега #art= в URL
         if not requested_article:
+            # Собираем все возможные URL: финальный, текущего запроса и всю историю редиректов
             urls_to_check = [response.url, response.request.url]
             if "redirect_urls" in response.meta:
                 urls_to_check.extend(response.meta["redirect_urls"])
 
+            # Ищем, в каком из URL сохранился наш маркер #art=
             for url in urls_to_check:
                 if "#art=" in url:
+                    # Разделяем строку по '#art=' и берем последний элемент (сам артикул)
                     requested_article = url.split("#art=")[-1]
                     break
 
+        # 3. Последний рубеж (fallback): если хэша нигде нет, ищем подстроку артикула в URL карточки
         if not requested_article:
-            requested_article = next(
-                (a for a in self.articles if str(a) in response.url), "Unknown"
-            )
+            requested_article = next((a for a in self.articles if str(a) in response.url), "Unknown")
 
         if (
             response.css(".card-b__price").get()
             or response.css(".card-b__article").get()
         ):
-            yield from self.parse_product_page(response, requested_article)
+            yield from self.parse_product(response)
             return
 
-        valid_matches = []
+        product_links = response.css(
+            ".list_item--desc .desc__title a::attr(href)"
+        ).getall()
 
-        items = response.css(".pruduct_grid_item")
+        if not product_links:
+            product_links = response.css(".desc__title a::attr(href)").getall()
 
-        for item in items:
-            about_text = "".join(item.css(".desc__about ::text").getall()).strip()
-            price_raw = "".join(item.css(".price__count ::text").getall()).strip()
-
-            if not about_text or not price_raw:
-                continue
-
-            if self.match_articles(requested_article, about_text):
-                clean_price_str = re.sub(r"\s+", "", price_raw)
-                price_match = re.search(r"[\d.,]+", clean_price_str)
-
-                if price_match:
-                    try:
-                        num_str = price_match.group(0).replace(",", ".")
-                        final_price = float(num_str)
-                        if final_price > 0:
-                            link = (
-                                item.css(".desc__title a::attr(href)").get()
-                                or item.css(
-                                    ".pruduct_grid_item_image_link::attr(href)"
-                                ).get()
-                            )
-                            item_url = response.urljoin(link) if link else response.url
-                            valid_matches.append((final_price, item_url))
-                    except ValueError:
-                        pass
-
-        if valid_matches:
-            best_price, best_url = min(valid_matches, key=lambda x: x[0])
-            yield {
-                "article": requested_article,
-                "site": "mixtcar.ru",
-                "price": best_price,
-                "url": best_url,
-            }
+        if product_links:
+            for link in product_links:
+                yield response.follow(
+                    url=link,
+                    callback=self.parse_product,
+                    meta={
+                        "requested_article": requested_article,
+                        "original_article": response.meta.get(
+                            "original_article", requested_article
+                        ),
+                    },
+                    dont_filter=True,
+                )
         else:
             yield {
                 "article": requested_article,
@@ -139,30 +92,45 @@ class MixtcarSpider(scrapy.Spider):
                 "price": "",
             }
 
-    def parse_product_page(self, response, requested_article):
-        found_sku = "".join(response.css(".card-b__article ::text").getall()).strip()
-        price_raw = "".join(response.css(".card-b__price ::text").getall()).strip()
+    def parse_product(self, response):
+        requested_article = (
+            response.meta.get("requested_article")
+            or response.meta.get("original_article")
+            or next((a for a in self.articles if str(a) in response.url), "Unknown")
+        )
 
-        final_price = ""
-        if (
-            price_raw
-            and found_sku
-            and self.match_articles(requested_article, found_sku)
-        ):
-            clean_price_str = re.sub(r"\s+", "", price_raw)
-            price_match = re.search(r"[\d.,]+", clean_price_str)
-            if price_match:
-                try:
-                    final_price = float(price_match.group(0).replace(",", "."))
-                except ValueError:
+        found_sku = "".join(response.css(".card-b__article ::text").getall()).strip()
+
+        if found_sku and self.match_articles(requested_article, found_sku):
+            price_raw = "".join(response.css(".card-b__price ::text").getall()).strip()
+
+            final_price = ""
+            if price_raw:
+                clean_price_str = re.sub(r"\s+", "", price_raw)
+
+                price_match = re.search(r"[\d.,]+", clean_price_str)
+
+                if price_match:
+                    try:
+                        num_str = price_match.group(0).replace(",", ".")
+                        final_price = float(num_str)
+                    except ValueError:
+                        final_price = price_raw
+                else:
                     final_price = price_raw
 
-        yield {
-            "article": requested_article,
-            "site": "mixtcar.ru",
-            "price": final_price,
-            "url": response.url,
-        }
+            yield {
+                "article": requested_article,
+                "site": "mixtcar.ru",
+                "price": final_price,
+                "url": response.url,
+            }
+        else:
+            yield {
+                "article": requested_article,
+                "site": "mixtcar.ru",
+                "price": "",
+            }
 
     def match_articles(self, requested, found_sku_text):
         if not found_sku_text or not requested:
