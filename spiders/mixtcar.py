@@ -120,28 +120,35 @@ class MixtcarSpider(scrapy.Spider):
                                 ).get()
                             )
                             item_url = response.urljoin(link) if link else response.url
-                            valid_matches.append((final_price, item_url))
+                            valid_matches.append(
+                                (final_price, item_url, self.extract_availability(item))
+                            )
                     except ValueError:
                         pass
 
         if valid_matches:
-            best_price, best_url = min(valid_matches, key=lambda x: x[0])
+            best_price, best_url, best_availability = min(
+                valid_matches, key=lambda x: x[0]
+            )
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",
                 "price": best_price,
                 "url": best_url,
+                "availability": best_availability,
             }
         else:
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",
                 "price": "",
+                "availability": False,
             }
 
     def parse_product_page(self, response, requested_article):
         found_sku = "".join(response.css(".card-b__article ::text").getall()).strip()
         price_raw = "".join(response.css(".card-b__price ::text").getall()).strip()
+        availability = self.extract_availability(response=response)
 
         final_price = ""
         if (
@@ -162,7 +169,44 @@ class MixtcarSpider(scrapy.Spider):
             "site": "mixtcar.ru",
             "price": final_price,
             "url": response.url,
+            "availability": availability,
         }
+
+    @staticmethod
+    def normalize_availability(raw_value):
+        if not raw_value:
+            return False
+
+        text = re.sub(r"\s+", " ", str(raw_value)).strip()
+        lowered = text.lower()
+
+        # Проверяем текстовые значения
+        if "в наличии" in lowered or lowered == "да":
+            return True
+        if "нет в наличии" in lowered or lowered == "нет":
+            return False
+
+        # Попытка извлечь число и проверить > 0
+        try:
+            num = int("".join(c for c in text if c.isdigit()))
+            return num > 0
+        except (ValueError, TypeError):
+            pass
+
+        return False
+
+    def extract_availability(self, item=None, response=None):
+        raw_value = ""
+
+        if item is not None:
+            raw_value = "".join(item.css(".store .yes ::text").getall()).strip()
+
+        if not raw_value and response is not None:
+            raw_value = "".join(
+                response.css(".card-b__info-value.has-tooltip.amount-scrool-link ::text").getall()
+            ).strip()
+
+        return self.normalize_availability(raw_value)
 
     def match_articles(self, requested, found_sku_text):
         if not found_sku_text or not requested:

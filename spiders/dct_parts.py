@@ -55,6 +55,54 @@ class DctPartsSpider(scrapy.Spider):
 
         return final_price
 
+    @staticmethod
+    def _normalize_availability(found_value):
+        if found_value is None:
+            return False
+
+        value = str(found_value).strip()
+        if not value:
+            return False
+
+        lowered = value.lower()
+        if lowered in {"yes", "1", "true", "да", "в наличии"}:
+            return True
+        if lowered in {"no", "0", "false", "нет", "нет в наличии"}:
+            return False
+
+        # Попытка извлечь число
+        try:
+            num = int("".join(c for c in value if c.isdigit()))
+            return num > 0
+        except (ValueError, TypeError):
+            pass
+
+        return False
+
+    def _extract_row_availability(self, row):
+        raw_value = row.attrib.get("data-wcpt-stock")
+        if raw_value is None:
+            raw_value = row.css("::attr(data-wcpt-stock)").get()
+
+        if raw_value is None or str(raw_value).strip() == "":
+            # Если атрибут существует, значит товар в наличии
+            return row.css("[data-wcpt-stock]").get() is not None
+
+        return self._normalize_availability(raw_value)
+
+    def _extract_product_availability(self, response):
+        raw_value = "".join(response.css("p.stock.in-stock ::text").getall()).strip()
+        if not raw_value:
+            raw_value = response.css("p.stock.in-stock::text").get(default="").strip()
+
+        if raw_value:
+            return self._normalize_availability(raw_value)
+
+        if response.css("p.stock.out-of-stock").get():
+            return False
+
+        return False
+
     def parse(self, response):
         requested_article = (
             response.meta.get("requested_article")
@@ -90,8 +138,12 @@ class DctPartsSpider(scrapy.Spider):
                     f"[SPIDER] Найдена сырая цена в карточке товара: {found_price!r}",
                     flush=True,
                 )
+
+            availability = self._extract_product_availability(response)
         else:
             print(f"[SPIDER] Найдено строк в таблице: {len(rows)}", flush=True)
+
+            availability = False
 
             for row in rows:
                 sku = row.css("span.wcpt-sku::attr(data-wcpt-sku)").get()
@@ -113,6 +165,7 @@ class DctPartsSpider(scrapy.Spider):
                             ).get()
 
                         if found_price:
+                            availability = self._extract_row_availability(row)
                             print(
                                 f"[SPIDER] Найдена цена в таблице результатов: "
                                 f"{found_price!r}",
@@ -125,4 +178,6 @@ class DctPartsSpider(scrapy.Spider):
             "site": "dct-parts.ru",
             "price": self._normalize_price(found_price),
             "url": response.url if self._normalize_price(found_price) != "" else "",
+            "availability": availability,
         }
+

@@ -21,6 +21,7 @@ def init_db(db_path: Optional[str] = None) -> None:
             article      TEXT NOT NULL,
             price        TEXT,
             url          TEXT,
+            availability BOOLEAN DEFAULT 0,
             processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (spider, article, url)
         )
@@ -29,6 +30,7 @@ def init_db(db_path: Optional[str] = None) -> None:
     try:
         cur.execute("ALTER TABLE processed ADD COLUMN price TEXT")
         cur.execute("ALTER TABLE processed ADD COLUMN url TEXT")
+        cur.execute("ALTER TABLE processed ADD COLUMN availability BOOLEAN DEFAULT 0")
         conn.commit()
     except sqlite3.OperationalError:
         pass
@@ -54,6 +56,7 @@ def mark_processed(
     article: str,
     price: str = "",
     url: str = "",
+    availability: bool = False,
     db_path: Optional[str] = None,
 ) -> None:
     path = Path(db_path) if db_path else DB_PATH
@@ -62,10 +65,12 @@ def mark_processed(
 
     cur.execute(
         """
-        INSERT OR REPLACE INTO processed (spider, article, price, url, processed_at)
-        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT OR REPLACE INTO processed (
+            spider, article, price, url, availability, processed_at
+        )
+        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         """,
-        (spider, article, price, url),
+        (spider, article, price, url, 1 if availability else 0),
     )
     conn.commit()
     conn.close()
@@ -78,7 +83,7 @@ def get_cached_result(spider_name, article, db_path: Optional[str] = None):
 
     try:
         cursor.execute(
-            "SELECT price, url FROM processed WHERE spider=? AND article=?",
+            "SELECT * FROM processed WHERE spider=? AND article=?",
             (spider_name, article),
         )
         row = cursor.fetchone()
@@ -89,7 +94,10 @@ def get_cached_result(spider_name, article, db_path: Optional[str] = None):
         conn.close()
 
     if row:
-        return {"price": row[0], "url": row[1]}
+        price = row[2] if row[2] is not None else ""
+        url = row[3] if row[3] is not None else ""
+        availability = bool(row[4]) if row[4] is not None else False
+        return {"price": price, "url": url, "availability": availability}
     return None
 
 
@@ -109,18 +117,20 @@ def get_cached_results_bulk(spider_name, articles, db_path: Optional[str] = None
             chunk = articles[i : i + chunk_size]
 
             placeholders = ",".join(["?"] * len(chunk))
-            query = (
-                f"SELECT article, price, url "
-                f"FROM processed WHERE spider=? AND article IN ({placeholders})"
-            )
+            query = f"SELECT * FROM processed WHERE spider=? AND article IN ({placeholders})"
 
             cursor.execute(query, [spider_name] + chunk)
 
             for row in cursor.fetchall():
-                article, price, url = row
+                article = row[1] if row[1] is not None else ""
+                price = row[2] if row[2] is not None else ""
+                url = row[3] if row[3] is not None else ""
+                availability = bool(row[4]) if row[4] is not None else False
                 if article not in result:
                     result[article] = []
-                result[article].append({"price": price, "url": url})
+                result[article].append(
+                    {"price": price, "url": url, "availability": availability}
+                )
 
     except sqlite3.OperationalError as e:
         print(f"[CACHE READ ERROR] Ошибка массового чтения: {e}", flush=True)

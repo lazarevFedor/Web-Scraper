@@ -122,23 +122,29 @@ class WilmartSpider(scrapy.Spider):
                                 or item.css("a.img::attr(href)").get()
                             )
                             item_url = response.urljoin(link) if link else response.url
-                            valid_matches.append((final_price, item_url))
+                            valid_matches.append(
+                                (final_price, item_url, self.extract_availability(item, response))
+                            )
                     except ValueError:
                         pass
 
         if valid_matches:
-            best_price, best_url = min(valid_matches, key=lambda x: x[0])
+            best_price, best_url, best_availability = min(
+                valid_matches, key=lambda x: x[0]
+            )
             yield {
                 "article": requested_article,
                 "site": "wilmart-sale.com",
                 "price": best_price,
                 "url": best_url,
+                "availability": best_availability,
             }
         else:
             yield {
                 "article": requested_article,
                 "site": "wilmart-sale.com",
                 "price": "",
+                "availability": False,
             }
 
     def parse_product_page(self, response, requested_article):
@@ -159,6 +165,7 @@ class WilmartSpider(scrapy.Spider):
 
         if is_match:
             final_price = ""
+            availability = self.extract_availability(response=response)
             meta_price = response.css('meta[itemprop="price"]::attr(content)').get()
             price_value_text = response.css(".price_value::text").get()
 
@@ -198,13 +205,53 @@ class WilmartSpider(scrapy.Spider):
                 "site": "wilmart-sale.com",
                 "price": final_price,
                 "url": response.url,
+                "availability": availability,
             }
         else:
             yield {
                 "article": requested_article,
                 "site": "wilmart-sale.com",
                 "price": "",
+                "availability": self.extract_availability(response=response),
             }
+
+    @staticmethod
+    def normalize_availability(raw_value):
+        if not raw_value:
+            return False
+
+        text = re.sub(r"\s+", " ", str(raw_value)).strip()
+        lowered = text.lower()
+
+        # Проверяем текстовые значения
+        if lowered == "да" or "в наличии" in lowered:
+            return True
+        if lowered == "нет" or "нет в наличии" in lowered:
+            return False
+
+        # Пытаемся извлечь число и проверить > 0
+        try:
+            num = int("".join(c for c in text if c.isdigit()))
+            return num > 0
+        except (ValueError, TypeError):
+            pass
+
+        return False
+
+    def extract_availability(self, item=None, response=None):
+        raw_value = ""
+
+        if item is not None:
+            raw_value = "".join(item.css(".sklad ::text").getall()).strip()
+            if not raw_value:
+                raw_value = "".join(item.css(".sklad .nal.yes ::text").getall()).strip()
+
+        if not raw_value and response is not None:
+            raw_value = "".join(response.css(".sklad ::text").getall()).strip()
+            if not raw_value:
+                raw_value = "".join(response.css(".sklad .nal.yes ::text").getall()).strip()
+
+        return self.normalize_availability(raw_value)
 
     def match_articles(self, requested, found_sku_text):
         if not found_sku_text or not requested:

@@ -180,6 +180,7 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
                                 "site": spider_name,
                                 "price": item["price"],
                                 "url": item["url"],
+                                "availability": item.get("availability", False),
                             }
                         )
                 else:
