@@ -3,7 +3,7 @@ import os
 import sqlite3
 from pathlib import Path
 import psutil
-import datetime
+from datetime import datetime
 
 from PyQt6.QtWidgets import (
     QApplication,
@@ -63,16 +63,22 @@ class MainWindow(QMainWindow):
         self.txt_article_col = QLineEdit("A")
         self.txt_article_col.setFixedWidth(40)
 
-        self.txt_price_col = QLineEdit("B")
-        self.txt_price_col.setFixedWidth(40)
-        self.txt_price_col.setPlaceholderText("Нет")
+        self.txt_rrc_col = QLineEdit("B")
+        self.txt_rrc_col.setFixedWidth(40)
+        self.txt_rrc_col.setPlaceholderText("Нет")
+
+        self.txt_cost_col = QLineEdit("C")
+        self.txt_cost_col.setFixedWidth(40)
+        self.txt_cost_col.setPlaceholderText("Нет")
 
         settings_layout.addWidget(QLabel("Строка начала данных:"))
         settings_layout.addWidget(self.txt_start_row)
         settings_layout.addWidget(QLabel("Колонка Артикул:"))
         settings_layout.addWidget(self.txt_article_col)
-        settings_layout.addWidget(QLabel("Колонка Цена (необязательно):"))
-        settings_layout.addWidget(self.txt_price_col)
+        settings_layout.addWidget(QLabel("Колонка РРЦ (необязательно):"))
+        settings_layout.addWidget(self.txt_rrc_col)
+        settings_layout.addWidget(QLabel("Колонка Себестоимость (необязательно):"))
+        settings_layout.addWidget(self.txt_cost_col)
         settings_layout.addStretch()
 
         file_layout.addLayout(settings_layout)
@@ -81,9 +87,12 @@ class MainWindow(QMainWindow):
 
         sites_group = QGroupBox("Сайты для обработки")
         sites_layout = QGridLayout()
-        self.chk_dct = QCheckBox("dct-parts.ru", checked=True)
-        self.chk_mixtcar = QCheckBox("mixtcar.ru", checked=True)
-        self.chk_wilmart = QCheckBox("wilmart-sale.com", checked=True)
+        self.chk_dct = QCheckBox("dct-parts.ru")
+        self.chk_dct.setChecked(True)
+        self.chk_mixtcar = QCheckBox("mixtcar.ru")
+        self.chk_mixtcar.setChecked(True)
+        self.chk_wilmart = QCheckBox("wilmart-sale.com")
+        self.chk_wilmart.setChecked(True)
 
         sites_layout.addWidget(self.chk_dct, 0, 0)
         sites_layout.addWidget(self.chk_mixtcar, 0, 1)
@@ -147,7 +156,7 @@ class MainWindow(QMainWindow):
             if db_path.exists():
                 try:
                     conn = sqlite3.connect(db_path)
-                    conn.cursor().execute("DELETE FROM processed")
+                    conn.cursor().execute("DELETE FROM processed WHERE spider <> ''")
                     conn.commit()
                     conn.close()
                     self.lbl_status.setText("Статус: Кэш успешно очищен!")
@@ -168,7 +177,8 @@ class MainWindow(QMainWindow):
             return
 
         art_col = self.txt_article_col.text().strip().upper()
-        price_col = self.txt_price_col.text().strip().upper()
+        rrc_col = self.txt_rrc_col.text().strip().upper()
+        cost_col = self.txt_cost_col.text().strip().upper()
 
         selected = []
         if self.chk_dct.isChecked():
@@ -219,7 +229,8 @@ class MainWindow(QMainWindow):
             excel_path,
             sites_str,
             art_col,
-            price_col if price_col else "NONE",
+            rrc_col if rrc_col else "NONE",
+            cost_col if cost_col else "NONE",
             start_row_str,
         ]
         self.process.start(sys.executable, args)
@@ -341,15 +352,21 @@ if __name__ == "__main__":
                 sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else []
             )
             art_col_arg = sys.argv[4] if len(sys.argv) > 4 else "A"
-            price_col_arg = sys.argv[5] if len(sys.argv) > 5 else "NONE"
+            rrc_col_arg = sys.argv[5] if len(sys.argv) > 5 else "NONE"
+            cost_col_arg = sys.argv[6] if len(sys.argv) > 6 else "NONE"
             try:
-                start_row_arg = int(sys.argv[6]) if len(sys.argv) > 6 else 2
+                start_row_arg = int(sys.argv[7]) if len(sys.argv) > 7 else 2
             except ValueError:
                 start_row_arg = 2
 
             future = asyncio.ensure_future(
                 parser_backend.main(
-                    excel_arg, sites_arg, art_col_arg, price_col_arg, start_row_arg
+                    excel_arg,
+                    sites_arg,
+                    art_col_arg,
+                    rrc_col_arg,
+                    cost_col_arg,
+                    start_row_arg,
                 )
             )
 

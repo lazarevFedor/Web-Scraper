@@ -63,7 +63,13 @@ def col2num(col_str):
         return col_num - 1
 
 
-def load_articles(file_path, art_col_str="A", price_col_str="NONE", start_row=2):
+def load_articles(
+    file_path,
+    art_col_str="A",
+    rrc_col_str="NONE",
+    cost_col_str="NONE",
+    start_row=2,
+):
     if not os.path.exists(file_path):
         print(f"[ERROR] Файл {file_path} not found!")
         return [], pd.DataFrame()
@@ -84,10 +90,15 @@ def load_articles(file_path, art_col_str="A", price_col_str="NONE", start_row=2)
 
     rename_map = {df.columns[art_idx]: "Артикул"}
 
-    if price_col_str and price_col_str.upper() != "NONE":
-        price_idx = col2num(price_col_str)
+    if rrc_col_str and rrc_col_str.upper() != "NONE":
+        price_idx = col2num(rrc_col_str)
         if price_idx < len(df.columns):
-            rename_map[df.columns[price_idx]] = "Цена"
+            rename_map[df.columns[price_idx]] = "РРЦ"
+
+    if cost_col_str and cost_col_str.upper() != "NONE":
+        cost_idx = col2num(cost_col_str)
+        if cost_idx < len(df.columns):
+            rename_map[df.columns[cost_idx]] = "Себестоимость"
 
     df = df.rename(columns=rename_map)
 
@@ -100,17 +111,31 @@ def load_articles(file_path, art_col_str="A", price_col_str="NONE", start_row=2)
     df = df[df["Артикул"].notna()]
     df = df[~df["Артикул"].isin(["nan", "None", "", "<NA>", "NaN"])]
 
+    source_cols = ["Артикул"]
+    if "РРЦ" in df.columns:
+        source_cols.append("РРЦ")
+    if "Себестоимость" in df.columns:
+        source_cols.append("Себестоимость")
+    df = df[source_cols]
+
     articles = df["Артикул"].unique().tolist()
     return articles, df
 
 
-async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_row=2):
+async def main(
+    excel_file,
+    selected_sites,
+    art_col="A",
+    rrc_col="NONE",
+    cost_col="NONE",
+    start_row=2,
+):
     cache.init_db()
 
     print(f"[MAIN] Чтение артикулов: {excel_file}...", flush=True)
 
     articles_to_parse, df_source = load_articles(
-        excel_file, art_col, price_col, start_row
+        excel_file, art_col, rrc_col, cost_col, start_row
     )
 
     if not articles_to_parse:
@@ -212,23 +237,79 @@ async def main(excel_file, selected_sites, art_col="A", price_col="NONE", start_
                 "[MAIN] Нет новых артикулов для Scrapy пауков (все загружены из кэша)."
             )
 
-    rows = []
+
+    results_by_article_site = {}
     for res in all_results:
-        rows.append(
-            {
-                "Артикул": res.get("article"),
-                "Сайт": res.get("site"),
-                "Цена конкурента": res.get("price"),
-                "Ссылка на товар": res.get("url", ""),
-            }
-        )
+        art = res.get("article")
+        site = res.get("site")
+        if not art or not site:
+            continue
+
+        price_raw = res.get("price", "")
+        price_val = None
+        try:
+            if price_raw is not None and price_raw != "":
+                price_val = float(price_raw)
+        except Exception:
+            price_val = None
+
+        availability = res.get("availability", False)
+        if isinstance(availability, str):
+            availability = availability.lower() in {"true", "да", "yes", "в наличии"}
+        availability = bool(availability)
+
+        entry = {
+            "price": price_val,
+            "url": res.get("url", ""),
+            "availability": availability,
+        }
+        results_by_article_site.setdefault(art, {}).setdefault(site, []).append(entry)
+
+    rows = []
+    for art in articles_to_parse:
+        row = {"Артикул": art}
+        for site in selected_sites:
+            price_col = f"Цена ({site})"
+            url_col = f"Ссылка ({site})"
+            chosen_price = ""
+            chosen_url = ""
+            entries = results_by_article_site.get(art, {}).get(site, [])
+            if entries:
+                avail_entries = [
+                    e
+                    for e in entries
+                    if e.get("availability") and e.get("price") is not None
+                ]
+                chosen_entry = None
+                if avail_entries:
+                    min_price = min(e["price"] for e in avail_entries)
+                    for e in avail_entries:
+                        if e.get("price") == min_price:
+                            chosen_entry = e
+                            break
+                else:
+                    other_entries = [e for e in entries if e.get("price") is not None]
+                    if other_entries:
+                        min_price = min(e["price"] for e in other_entries)
+                        for e in other_entries:
+                            if e.get("price") == min_price:
+                                chosen_entry = e
+                                break
+
+                if chosen_entry:
+                    chosen_price = chosen_entry.get("price", "")
+                    chosen_url = chosen_entry.get("url", "")
+
+            row[price_col] = chosen_price
+            row[url_col] = chosen_url
+        rows.append(row)
 
     if rows:
         df_results = pd.DataFrame(rows)
-        df_results = df_results.drop_duplicates()
 
         final_df = pd.merge(df_source, df_results, on="Артикул", how="left")
         final_df = final_df.loc[:, ~final_df.columns.str.contains("^Unnamed")]
+
         cols = final_df.columns.tolist()
         if "Артикул" in cols:
             cols.insert(0, cols.pop(cols.index("Артикул")))

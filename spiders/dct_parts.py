@@ -70,7 +70,6 @@ class DctPartsSpider(scrapy.Spider):
         if lowered in {"no", "0", "false", "нет", "нет в наличии"}:
             return False
 
-        # Попытка извлечь число
         try:
             num = int("".join(c for c in value if c.isdigit()))
             return num > 0
@@ -85,7 +84,6 @@ class DctPartsSpider(scrapy.Spider):
             raw_value = row.css("::attr(data-wcpt-stock)").get()
 
         if raw_value is None or str(raw_value).strip() == "":
-            # Если атрибут существует, значит товар в наличии
             return row.css("[data-wcpt-stock]").get() is not None
 
         return self._normalize_availability(raw_value)
@@ -180,4 +178,3 @@ class DctPartsSpider(scrapy.Spider):
             "url": response.url if self._normalize_price(found_price) != "" else "",
             "availability": availability,
         }
-

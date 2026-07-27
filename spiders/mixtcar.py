@@ -180,13 +180,11 @@ class MixtcarSpider(scrapy.Spider):
         text = re.sub(r"\s+", " ", str(raw_value)).strip()
         lowered = text.lower()
 
-        # Проверяем текстовые значения
         if "в наличии" in lowered or lowered == "да":
             return True
         if "нет в наличии" in lowered or lowered == "нет":
             return False
 
-        # Попытка извлечь число и проверить > 0
         try:
             num = int("".join(c for c in text if c.isdigit()))
             return num > 0
@@ -203,7 +201,9 @@ class MixtcarSpider(scrapy.Spider):
 
         if not raw_value and response is not None:
             raw_value = "".join(
-                response.css(".card-b__info-value.has-tooltip.amount-scrool-link ::text").getall()
+                response.css(
+                    ".card-b__info-value.has-tooltip.amount-scrool-link ::text"
+                ).getall()
             ).strip()
 
         return self.normalize_availability(raw_value)

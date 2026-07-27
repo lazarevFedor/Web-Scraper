@@ -116,14 +116,17 @@ class WilmartSpider(scrapy.Spider):
                         num_str = price_match.group(0).replace(",", ".")
                         final_price = float(num_str)
                         if final_price > 0:
-                            # Достаем ссылку на товар
                             link = (
                                 item.css(".name a::attr(href)").get()
                                 or item.css("a.img::attr(href)").get()
                             )
                             item_url = response.urljoin(link) if link else response.url
                             valid_matches.append(
-                                (final_price, item_url, self.extract_availability(item, response))
+                                (
+                                    final_price,
+                                    item_url,
+                                    self.extract_availability(item, response),
+                                )
                             )
                     except ValueError:
                         pass
@@ -223,13 +226,11 @@ class WilmartSpider(scrapy.Spider):
         text = re.sub(r"\s+", " ", str(raw_value)).strip()
         lowered = text.lower()
 
-        # Проверяем текстовые значения
         if lowered == "да" or "в наличии" in lowered:
             return True
         if lowered == "нет" or "нет в наличии" in lowered:
             return False
 
-        # Пытаемся извлечь число и проверить > 0
         try:
             num = int("".join(c for c in text if c.isdigit()))
             return num > 0
@@ -249,7 +250,9 @@ class WilmartSpider(scrapy.Spider):
         if not raw_value and response is not None:
             raw_value = "".join(response.css(".sklad ::text").getall()).strip()
             if not raw_value:
-                raw_value = "".join(response.css(".sklad .nal.yes ::text").getall()).strip()
+                raw_value = "".join(
+                    response.css(".sklad .nal.yes ::text").getall()
+                ).strip()
 
         return self.normalize_availability(raw_value)
 

@@ -9,7 +9,10 @@ class MemoryCollectorPipeline:
 
         try:
             article = item.get("article") if isinstance(item, dict) else None
-            spider_name = str(getattr(spider, "name", spider.__class__.__name__) or spider.__class__.__name__)
+            spider_name = str(
+                getattr(spider, "name", spider.__class__.__name__)
+                or spider.__class__.__name__
+            )
             if article and str(article) != "Unknown":
                 article_str = str(article)
 
@@ -17,7 +20,12 @@ class MemoryCollectorPipeline:
                 url_str = item.get("url", "")
                 availability = item.get("availability", False)
                 if isinstance(availability, str):
-                    availability = availability.lower() in {"true", "да", "yes", "в наличии"}
+                    availability = availability.lower() in {
+                        "true",
+                        "да",
+                        "yes",
+                        "в наличии",
+                    }
 
                 cache.mark_processed(
                     spider_name,
