@@ -226,10 +226,10 @@ class WilmartSpider(scrapy.Spider):
         text = re.sub(r"\s+", " ", str(raw_value)).strip()
         lowered = text.lower()
 
-        if lowered == "да" or "в наличии" in lowered:
-            return True
-        if lowered == "нет" or "нет в наличии" in lowered:
+        if re.search(r"\bнет\b", lowered):
             return False
+        if re.search(r"\bда\b", lowered):
+            return True
 
         try:
             num = int("".join(c for c in text if c.isdigit()))
@@ -240,20 +240,23 @@ class WilmartSpider(scrapy.Spider):
         return False
 
     def extract_availability(self, item=None, response=None):
-        raw_value = ""
+        parts = []
 
         if item is not None:
-            raw_value = "".join(item.css(".sklad ::text").getall()).strip()
-            if not raw_value:
-                raw_value = "".join(item.css(".sklad .nal.yes ::text").getall()).strip()
+            parts.extend(item.css(".sklad ::text").getall())
+            parts.extend(item.css(".sklad .nal.yes ::text").getall())
+            parts.extend(item.css(".sklad .nal.no ::text").getall())
+            parts.extend(item.css(".name_block em ::text").getall())
+            parts.extend(item.css(".name_block ::text").getall())
 
-        if not raw_value and response is not None:
-            raw_value = "".join(response.css(".sklad ::text").getall()).strip()
-            if not raw_value:
-                raw_value = "".join(
-                    response.css(".sklad .nal.yes ::text").getall()
-                ).strip()
+        if response is not None:
+            parts.extend(response.css(".sklad ::text").getall())
+            parts.extend(response.css(".sklad .nal.yes ::text").getall())
+            parts.extend(response.css(".sklad .nal.no ::text").getall())
+            parts.extend(response.css(".name_block em ::text").getall())
+            parts.extend(response.css(".name_block ::text").getall())
 
+        raw_value = " ".join(part.strip() for part in parts if part and part.strip())
         return self.normalize_availability(raw_value)
 
     def match_articles(self, requested, found_sku_text):
