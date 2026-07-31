@@ -115,6 +115,7 @@ class DctPartsSpider(scrapy.Spider):
         )
 
         found_price = None
+        availability = False
         rows = response.css("tr.wcpt-row")
 
         if len(rows) == 0:
@@ -141,7 +142,7 @@ class DctPartsSpider(scrapy.Spider):
         else:
             print(f"[SPIDER] Найдено строк в таблице: {len(rows)}", flush=True)
 
-            availability = False
+            matches = []
 
             for row in rows:
                 sku = row.css("span.wcpt-sku::attr(data-wcpt-sku)").get()
@@ -153,23 +154,45 @@ class DctPartsSpider(scrapy.Spider):
                     clean_req = "".join(filter(str.isdigit, str(requested_article)))
 
                     if clean_req in clean_sku:
-                        found_price = row.css(
+                        raw_price = row.css(
                             "[data-wcpt-price]::attr(data-wcpt-price)"
                         ).get() or row.attrib.get("data-wcpt-price")
 
-                        if not found_price:
-                            found_price = row.css(
+                        if not raw_price:
+                            raw_price = row.css(
                                 "td.wcpt-column-price::text, .wcpt-price::text"
                             ).get()
 
-                        if found_price:
-                            availability = self._extract_row_availability(row)
+                        normalized_price = self._normalize_price(raw_price)
+                        if normalized_price != "":
+                            row_availability = self._extract_row_availability(row)
+                            matches.append(
+                                {
+                                    "price": normalized_price,
+                                    "availability": row_availability,
+                                }
+                            )
                             print(
                                 f"[SPIDER] Найдена цена в таблице результатов: "
-                                f"{found_price!r}",
+                                f"{raw_price!r}, availability={row_availability}",
                                 flush=True,
                             )
-                            break
+
+            numeric_matches = [
+                m
+                for m in matches
+                if isinstance(m.get("price"), (int, float))
+            ]
+            available_numeric = [m for m in numeric_matches if m.get("availability")]
+
+            if available_numeric:
+                best_match = min(available_numeric, key=lambda m: float(m["price"]))
+                found_price = best_match["price"]
+                availability = True
+            elif numeric_matches:
+                best_match = min(numeric_matches, key=lambda m: float(m["price"]))
+                found_price = best_match["price"]
+                availability = bool(best_match.get("availability"))
 
         yield {
             "article": requested_article,
