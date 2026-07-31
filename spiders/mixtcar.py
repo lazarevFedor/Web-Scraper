@@ -127,9 +127,14 @@ class MixtcarSpider(scrapy.Spider):
                         pass
 
         if valid_matches:
+            available_matches = [m for m in valid_matches if m[2]]
+            source = available_matches if available_matches else valid_matches
+
             best_price, best_url, best_availability = min(
-                valid_matches, key=lambda x: x[0]
+                source,
+                key=lambda x: x[0]
             )
+
             yield {
                 "article": requested_article,
                 "site": "mixtcar.ru",

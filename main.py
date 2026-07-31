@@ -310,10 +310,12 @@ async def main(
         final_df = pd.merge(df_source, df_results, on="Артикул", how="left")
         final_df = final_df.loc[:, ~final_df.columns.str.contains("^Unnamed")]
 
-        cols = final_df.columns.tolist()
-        if "Артикул" in cols:
-            cols.insert(0, cols.pop(cols.index("Артикул")))
-            final_df = final_df[cols]
+        base_cols = [c for c in ["Артикул", "РРЦ", "Себестоимость"] if c in final_df.columns]
+        price_cols = [f"Цена ({site})" for site in selected_sites if f"Цена ({site})" in final_df.columns]
+        url_cols = [f"Ссылка ({site})" for site in selected_sites if f"Ссылка ({site})" in final_df.columns]
+        ordered_cols = base_cols + price_cols + url_cols
+        extra_cols = [c for c in final_df.columns if c not in ordered_cols]
+        final_df = final_df[ordered_cols + extra_cols]
 
         input_path = Path(excel_file)
         target_dir = input_path.parent
